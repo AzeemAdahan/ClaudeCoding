@@ -1,5 +1,5 @@
 export interface User { id: number; name: string; is_demo: number; currency: string }
-export interface AppConfig { plaidConfigured: boolean; plaidEnv: string; demoEnabled: boolean; hasOwner: boolean; allowSignups: boolean }
+export interface AppConfig { plaidEnabled: boolean; plaidConfigured: boolean; plaidEnv: string; demoEnabled: boolean; hasOwner: boolean; allowSignups: boolean }
 export interface SessionData { user: User | null; config: AppConfig }
 
 export type AccountType = 'checking' | 'savings' | 'credit' | 'investment' | 'loan' | 'cash' | 'property' | 'crypto' | 'other';

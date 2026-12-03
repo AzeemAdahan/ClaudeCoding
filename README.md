@@ -31,10 +31,22 @@ npm run build
 npm start          # everything on http://localhost:8787
 ```
 
+## On your iPhone
+
+Ledger is a web app that installs to your home screen like a native one. No App Store, no Xcode.
+
+1. On your computer: `npm install`, `npm run build`, `npm start`.
+2. The terminal prints a line like `On your phone (same Wi-Fi): http://192.168.1.23:8787`.
+3. Open that address in Safari on your phone, tap **Explore with demo data**, then Share, then **Add to Home Screen**.
+
+That works over plain HTTP on your home network, which is fine for demo data. When you want real banks from your phone, host it somewhere with HTTPS (see Deploy), because Plaid Link needs it.
+
 ## Turn on real banks with Plaid
 
+Plaid is off by default. Nothing talks to it and the sign in screen only offers demo data. To switch it on:
+
 1. Create a free account at https://dashboard.plaid.com and copy your client ID and secret.
-2. `cp .env.example .env` and fill in `PLAID_CLIENT_ID`, `PLAID_SECRET`, and `PLAID_ENV=sandbox`.
+2. `cp .env.example .env`, fill in `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=sandbox`, and set `PLAID_ENABLED=true`.
 3. Restart. The sign in screen now shows **Continue with Plaid**. In sandbox use `user_good` / `pass_good`.
 4. For real accounts, switch to `PLAID_ENV=production` once Plaid approves your app. Banks with OAuth (Chase and friends) also need `PLAID_REDIRECT_URI` set to `https://your-domain/oauth` and added to the allowed redirects in the Plaid dashboard.
 

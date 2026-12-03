@@ -51,10 +51,10 @@ export function Accounts() {
       <PageHeader title="Accounts" sub={data ? `${data.accounts.length} accounts · net worth ${money(data.totals.net, { whole: true })}` : ' '}
         actions={<>
           <Button size="sm" icon={<Plus size={15} />} onClick={() => setEditing('new')}>Manual account</Button>
-          <Button size="sm" variant="primary" icon={<Link2 size={15} />} onClick={connect.start} loading={connect.busy} disabled={!plaidOn} title={demo ? 'Not available in demo mode' : undefined}>Connect a bank</Button>
+          {session?.config.plaidEnabled && <Button size="sm" variant="primary" icon={<Link2 size={15} />} onClick={connect.start} loading={connect.busy} disabled={!plaidOn} title={demo ? 'Not available in demo mode' : undefined}>Connect a bank</Button>}
         </>} />
-      {demo && <Callout className="mb-5">You're exploring demo data. Sign out and use <b>Continue with Plaid</b> to connect a real bank.</Callout>}
-      {!demo && session && !session.config.plaidConfigured && <Callout tone="warn" className="mb-5">Plaid isn't configured on this server yet. Add your keys to <code className="text-[12px]">.env</code> to connect banks.</Callout>}
+      {demo && <Callout className="mb-5">{session?.config.plaidEnabled ? <>You're exploring demo data. Sign out and use <b>Continue with Plaid</b> to connect a real bank.</> : <>You're exploring demo data. Everything works except bank linking, which is switched off for now. Add your own accounts with Manual account.</>}</Callout>}
+      {!demo && session?.config.plaidEnabled && !session.config.plaidConfigured && <Callout tone="warn" className="mb-5">Plaid isn't configured on this server yet. Add your keys to <code className="text-[12px]">.env</code> to connect banks.</Callout>}
 
       <Card className="mb-6 anim-up">
         <SectionTitle title="Net worth" action={<RangeSelect value={range} onChange={setRange} options={RANGES.filter((r) => ['last_90', 'last_6m', 'ytd', 'last_12m', 'all'].includes(r.key))} />} />

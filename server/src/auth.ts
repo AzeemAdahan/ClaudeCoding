@@ -73,6 +73,7 @@ function startSession(ctx: Ctx, req: Request, res: Response, userId: number) {
 
 function publicConfig(ctx: Ctx) {
   return {
+    plaidEnabled: ctx.config.plaidEnabled,
     plaidConfigured: ctx.config.plaid.configured,
     plaidEnv: ctx.config.plaid.env,
     demoEnabled: ctx.config.demoEnabled,

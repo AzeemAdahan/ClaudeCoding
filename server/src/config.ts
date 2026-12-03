@@ -16,6 +16,7 @@ export interface Config {
   trustProxy: boolean;
   allowSignups: boolean;
   demoEnabled: boolean;
+  plaidEnabled: boolean;
   syncIntervalMinutes: number;
   plaid: {
     configured: boolean;
@@ -63,7 +64,9 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
   const plaidEnv = (e.PLAID_ENV || 'sandbox').toLowerCase();
   const clientId = e.PLAID_CLIENT_ID || '';
   const plaidSecret = e.PLAID_SECRET || '';
-  const configured = Boolean(clientId && plaidSecret);
+  // Master switch. Plaid stays fully off (no sign-in button, no network calls) until PLAID_ENABLED=true.
+  const plaidEnabled = bool(e.PLAID_ENABLED, false);
+  const configured = plaidEnabled && Boolean(clientId && plaidSecret);
 
   const cfg: Config = {
     port: Number(e.PORT || 8787),
@@ -76,6 +79,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     allowSignups: bool(e.ALLOW_SIGNUPS, false),
     // Demo mode is on by default only when Plaid isn't configured, so a fresh clone is explorable.
     demoEnabled: bool(e.DEMO_MODE, !configured),
+    plaidEnabled,
     syncIntervalMinutes: Number(e.SYNC_INTERVAL_MINUTES || 360),
     plaid: {
       configured,

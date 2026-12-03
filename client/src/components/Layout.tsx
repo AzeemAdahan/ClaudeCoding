@@ -97,7 +97,7 @@ export function Shell() {
         </div>
       )}
 
-      <main className="lg:pl-64">
+      <main className="lg:pl-64 pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-[1280px] px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           <Outlet />
         </div>

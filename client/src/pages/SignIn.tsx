@@ -76,22 +76,22 @@ export function SignIn({ config }: { config: AppConfig }) {
       <section className="flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-sm anim-up">
           <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold">Ledger</span></div>
-          <h1 className="text-[28px] font-semibold tracking-tight">Sign in</h1>
-          <p className="text-muted mt-2 text-[15px] leading-relaxed">Your bank is your login. Connect through Plaid and you're in. No password to remember.</p>
+          <h1 className="text-[28px] font-semibold tracking-tight">{config.plaidEnabled ? 'Sign in' : 'Welcome to Ledger'}</h1>
+          <p className="text-muted mt-2 text-[15px] leading-relaxed">{config.plaidEnabled ? "Your bank is your login. Connect through Plaid and you're in. No password to remember." : 'Bank linking is switched off while you get familiar. Jump in with demo data and try everything.'}</p>
 
           <div className="mt-8 space-y-3">
-            <Button variant="primary" size="lg" className="w-full" onClick={start} loading={busy} disabled={!config.plaidConfigured} icon={<Lock size={17} />}>
+            {config.plaidEnabled && <Button variant="primary" size="lg" className="w-full" onClick={start} loading={busy} disabled={!config.plaidConfigured} icon={<Lock size={17} />}>
               Continue with Plaid
-            </Button>
+            </Button>}
             {config.demoEnabled && (
               <>
-                {config.plaidConfigured && <div className="flex items-center gap-3 text-xs text-subtle my-1"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>}
-                <Button size="lg" className="w-full" onClick={demo} loading={demoLoading} icon={<PlayCircle size={18} />}>Explore with demo data<ArrowRight size={16} className="ml-auto opacity-60" /></Button>
+                {config.plaidEnabled && <div className="flex items-center gap-3 text-xs text-subtle my-1"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>}
+                <Button size="lg" variant={config.plaidEnabled ? 'secondary' : 'primary'} className="w-full" onClick={demo} loading={demoLoading} icon={<PlayCircle size={18} />}>Explore with demo data<ArrowRight size={16} className="ml-auto opacity-60" /></Button>
               </>
             )}
           </div>
 
-          {!config.plaidConfigured && (
+          {config.plaidEnabled && !config.plaidConfigured && (
             <Callout tone="warn" className="mt-5">
               <p className="font-medium">Plaid isn't connected yet</p>
               <p className="text-muted mt-0.5">Add <code className="text-[12px] bg-surface-2 rounded px-1">PLAID_CLIENT_ID</code> and <code className="text-[12px] bg-surface-2 rounded px-1">PLAID_SECRET</code> to your <code className="text-[12px] bg-surface-2 rounded px-1">.env</code> and restart to sign in with your bank. The demo works without it.</p>
@@ -104,7 +104,7 @@ export function SignIn({ config }: { config: AppConfig }) {
             <p className="text-[13px] text-muted mt-5">Sandbox mode: pick any bank and use <span className="font-medium text-ink">user_good</span> / <span className="font-medium text-ink">pass_good</span>.</p>
           )}
 
-          <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />Ledger never sees your bank password. Plaid handles the connection, and access tokens are encrypted on your server.</p>
+          {config.plaidEnabled && <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />Ledger never sees your bank password. Plaid handles the connection, and access tokens are encrypted on your server.</p>}
         </div>
       </section>
       {node}
