@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Banknote, Bitcoin, Building2, CreditCard, EyeOff, Home, Landmark, Link2, MoreHorizontal, PiggyBank, Plus, RefreshCw, TrendingUp, Wallet, Pencil, Trash2, Unplug } from 'lucide-react';
+import { api } from '../lib/api';
+import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
+import { fromCents, money, timeAgo, toCents } from '../lib/format';
+import { toast } from '../lib/store';
+import type { Account, AccountType, PlaidItem } from '../lib/types';
+import { usePlaid } from '../components/plaid';
+import { Badge, Button, Callout, Card, Checkbox, ConfirmModal, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, RangeSelect, SectionTitle, Select, Skeleton, Switch, cx } from '../components/ui';
+import { NetWorthWidget } from '../widgets/widgets';
+import { RANGES } from '../lib/format';
+
+const TYPES: { value: AccountType; label: string; icon: typeof Wallet; group: string }[] = [
+  { value: 'checking', label: 'Checking', icon: Landmark, group: 'Cash' }, { value: 'savings', label: 'Savings', icon: PiggyBank, group: 'Cash' }, { value: 'cash', label: 'Cash', icon: Banknote, group: 'Cash' },
+  { value: 'credit', label: 'Credit card', icon: CreditCard, group: 'Credit cards' }, { value: 'investment', label: 'Investment', icon: TrendingUp, group: 'Investments' },
+  { value: 'crypto', label: 'Crypto', icon: Bitcoin, group: 'Investments' }, { value: 'property', label: 'Property', icon: Home, group: 'Investments' },
+  { value: 'loan', label: 'Loan', icon: Building2, group: 'Loans' }, { value: 'other', label: 'Other', icon: Wallet, group: 'Other' },
+];
+const GROUPS = ['Cash', 'Credit cards', 'Investments', 'Loans', 'Other'];
+const meta = (t: string) => TYPES.find((x) => x.value === t) ?? TYPES[TYPES.length - 1];
+
+export function Accounts() {
+  const [sp, setSp] = useSearchParams();
+  const qc = useQueryClient();
+  const { data: session } = useSession();
+  const { data } = useAccounts();
+  const { data: items } = useApi<PlaidItem[]>('/plaid/items');
+  const [range, setRange] = useState('last_12m');
+  const [editing, setEditing] = useState<Account | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<Account | null>(null);
+  const [disconnect, setDisconnect] = useState<PlaidItem | null>(null);
+  const [keep, setKeep] = useState(true);
+  useEffect(() => { if (sp.get('new')) { setEditing('new'); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
+
+  const demo = Boolean(session?.user?.is_demo);
+  const plaidOn = session?.config.plaidConfigured && !demo;
+  const connect = usePlaid({
+    purpose: 'connect',
+    fetchToken: async () => (await api.post<{ link_token: string }>('/plaid/link-token', {})).link_token,
+    onSuccess: async (pt) => { await api.post('/plaid/exchange', { public_token: pt }); toast.success('Bank connected. Pulling in your history…'); await qc.invalidateQueries(); },
+  });
+  const sync = useAction((id: number) => api.post(`/plaid/items/${id}/sync`), { success: 'Synced' });
+  const remove = useAction((v: { id: number; keep: boolean }) => api.del(`/plaid/items/${v.id}?keep_data=${v.keep}`), { success: 'Bank disconnected', onSuccess: () => setDisconnect(null) });
+  const del = useAction((id: number) => api.del(`/accounts/${id}`), { success: 'Account deleted', onSuccess: () => setDeleting(null) });
+  const patch = useAction((v: { id: number; body: Record<string, unknown> }) => api.patch(`/accounts/${v.id}`, v.body));
+
+  return (
+    <div>
+      <PageHeader title="Accounts" sub={data ? `${data.accounts.length} accounts · net worth ${money(data.totals.net, { whole: true })}` : ' '}
+        actions={<>
+          <Button size="sm" icon={<Plus size={15} />} onClick={() => setEditing('new')}>Manual account</Button>
+          <Button size="sm" variant="primary" icon={<Link2 size={15} />} onClick={connect.start} loading={connect.busy} disabled={!plaidOn} title={demo ? 'Not available in demo mode' : undefined}>Connect a bank</Button>
+        </>} />
+      {demo && <Callout className="mb-5">You're exploring demo data. Sign out and use <b>Continue with Plaid</b> to connect a real bank.</Callout>}
+      {!demo && session && !session.config.plaidConfigured && <Callout tone="warn" className="mb-5">Plaid isn't configured on this server yet. Add your keys to <code className="text-[12px]">.env</code> to connect banks.</Callout>}
+
+      <Card className="mb-6 anim-up">
+        <SectionTitle title="Net worth" action={<RangeSelect value={range} onChange={setRange} options={RANGES.filter((r) => ['last_90', 'last_6m', 'ytd', 'last_12m', 'all'].includes(r.key))} />} />
+        <NetWorthWidget config={{ range }} />
+      </Card>
+
+      {items && items.length > 0 && (
+        <section className="mb-8">
+          <h2 className="text-[15px] font-semibold mb-3">Bank connections</h2>
+          <div className="grid md:grid-cols-2 gap-4">
+            {items.map((it) => (
+              <Card key={it.id} className="flex items-center gap-4">
+                <span className="size-11 rounded-xl bg-brand-soft text-brand grid place-items-center shrink-0"><Building2 size={20} /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium truncate">{it.institution_name || 'Connected bank'}</p>
+                  <p className="text-xs text-muted flex items-center gap-1.5 flex-wrap">
+                    {it.status === 'ok' ? <Badge tone="pos">Connected</Badge> : it.status === 'login_required' ? <Badge tone="warn"><AlertTriangle size={11} />Needs re-login</Badge> : it.status === 'pending' ? <Badge tone="brand">Importing…</Badge> : <Badge tone="neg">Error</Badge>}
+                    {it.account_count} accounts · synced {timeAgo(it.last_synced_at)}
+                  </p>
+                  {it.status === 'error' && it.error && <p className="text-xs text-neg mt-1 truncate" title={it.error}>{it.error}</p>}
+                </div>
+                {it.status === 'login_required' && <Reconnect item={it} />}
+                <Button size="sm" icon={<RefreshCw size={14} className={sync.isPending && sync.variables === it.id ? 'animate-spin' : ''} />} onClick={() => sync.mutate(it.id)} disabled={sync.isPending}>Sync</Button>
+                <Menu trigger={<span className="size-9 grid place-items-center rounded-lg text-muted hover:bg-surface-2"><MoreHorizontal size={18} /></span>} items={[{ label: 'Disconnect', icon: <Unplug size={15} />, danger: true, onClick: () => { setKeep(true); setDisconnect(it); } }]} />
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!data ? <Skeleton className="h-64" /> : data.accounts.length === 0 ? (
+        <Card><EmptyState icon={<Landmark />} title="No accounts yet" body="Connect a bank with Plaid, or add accounts by hand to track cash, property, crypto and more." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Add an account</Button>} /></Card>
+      ) : (
+        <div className="space-y-6">
+          {GROUPS.map((g) => {
+            const list = data.accounts.filter((a) => meta(a.type).group === g);
+            if (!list.length) return null;
+            const total = list.filter((a) => !a.is_hidden && a.in_networth).reduce((s, a) => s + a.balance, 0);
+            return (
+              <section key={g} className="anim-up">
+                <div className="flex items-baseline justify-between mb-2.5 px-1"><h2 className="text-[15px] font-semibold">{g}</h2><span className={cx('num text-sm font-medium', total < 0 ? 'text-ink' : 'text-muted')}>{money(total, { whole: true })}</span></div>
+                <Card pad={false} className="divide-y divide-line">
+                  {list.map((a) => {
+                    const M = meta(a.type);
+                    return (
+                      <div key={a.id} className={cx('flex items-center gap-3.5 px-4 py-3.5', a.is_hidden && 'opacity-55')}>
+                        <span className="size-10 rounded-xl bg-surface-2 text-muted grid place-items-center shrink-0"><M.icon size={19} /></span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-sm truncate">{a.name}{a.mask && <span className="text-subtle font-normal"> ··{a.mask}</span>}</p>
+                          <p className="text-xs text-muted truncate">{a.institution || 'Manual'}{a.is_manual ? ' · manual' : ''}{a.is_hidden ? ' · hidden' : !a.in_networth ? ' · not in net worth' : ''}</p>
+                        </div>
+                        <span className="num font-semibold">{money(a.balance)}</span>
+                        <Menu trigger={<span className="size-9 grid place-items-center rounded-lg text-muted hover:bg-surface-2"><MoreHorizontal size={18} /></span>}
+                          items={[{ label: 'Edit', icon: <Pencil size={15} />, onClick: () => setEditing(a) },
+                            { label: a.is_hidden ? 'Show account' : 'Hide account', icon: <EyeOff size={15} />, onClick: () => patch.mutate({ id: a.id, body: { is_hidden: !a.is_hidden } }) },
+                            !a.item_id && 'divider', !a.item_id && { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onClick: () => setDeleting(a) }]} />
+                      </div>
+                    );
+                  })}
+                </Card>
+              </section>
+            );
+          })}
+        </div>
+      )}
+
+      <AccountModal target={editing} onClose={() => setEditing(null)} />
+      <ConfirmModal open={Boolean(deleting)} onClose={() => setDeleting(null)} onConfirm={() => del.mutate(deleting!.id)} loading={del.isPending} danger confirmLabel="Delete account" title={`Delete ${deleting?.name}?`} body="Its transactions will be deleted too. This can't be undone." />
+      <Modal open={Boolean(disconnect)} onClose={() => setDisconnect(null)} title={`Disconnect ${disconnect?.institution_name ?? 'bank'}?`} size="sm"
+        footer={<><Button onClick={() => setDisconnect(null)}>Cancel</Button><Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ id: disconnect!.id, keep })}>Disconnect</Button></>}>
+        <p className="text-sm text-muted mb-4">Ledger stops syncing and revokes its access at Plaid.</p>
+        <Checkbox checked={keep} onChange={setKeep} label="Keep my accounts and transaction history as manual accounts" />
+      </Modal>
+      {connect.node}
+    </div>
+  );
+}
+
+function Reconnect({ item }: { item: PlaidItem }) {
+  const qc = useQueryClient();
+  const p = usePlaid({
+    purpose: 'connect',
+    fetchToken: async () => (await api.post<{ link_token: string }>('/plaid/link-token', { item_id: item.id })).link_token,
+    onSuccess: async () => { await api.post(`/plaid/items/${item.id}/sync`).catch(() => {}); toast.success('Reconnected'); await qc.invalidateQueries(); },
+  });
+  return <><Button size="sm" variant="primary" onClick={p.start} loading={p.busy}>Reconnect</Button>{p.node}</>;
+}
+
+function AccountModal({ target, onClose }: { target: Account | 'new' | null; onClose: () => void }) {
+  const isNew = target === 'new';
+  const acct = target && target !== 'new' ? target : null;
+  const linked = Boolean(acct?.item_id);
+  const [name, setName] = useState('');
+  const [type, setType] = useState<AccountType>('checking');
+  const [institution, setInstitution] = useState('');
+  const [balance, setBalance] = useState('');
+  const [inNet, setInNet] = useState(true);
+  useEffect(() => {
+    if (!target) return;
+    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); }
+    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); }
+  }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
+  const debt = type === 'credit' || type === 'loan';
+  const save = useAction(() => {
+    const cents = Math.abs(toCents(balance || '0')) * (debt ? -1 : Math.sign(toCents(balance || '0')) || 1);
+    return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0') })
+      : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
+  }, { success: 'Saved', onSuccess: onClose });
+  return (
+    <Modal open={Boolean(target)} onClose={onClose} title={isNew ? 'Add manual account' : 'Edit account'} description={isNew ? 'Track anything Plaid can’t reach: cash, property, crypto, a loan from a friend.' : undefined}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{isNew ? 'Add account' : 'Save'}</Button></>}>
+      <div className="space-y-4">
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Emergency cash" maxLength={80} autoFocus /></Field>
+        {!linked && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value as AccountType)}>{TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
+              <Field label="Institution"><Input value={institution} onChange={(e) => setInstitution(e.target.value)} placeholder="Optional" maxLength={80} /></Field>
+            </div>
+            <Field label={debt ? 'Amount owed' : 'Current balance'} hint={debt ? 'Enter what you owe as a positive number.' : 'Manual accounts update as you add transactions.'}><MoneyInput value={balance} onChange={setBalance} placeholder="0.00" /></Field>
+          </>
+        )}
+        <div className="flex items-center justify-between rounded-xl border border-line p-3.5"><div><p className="text-sm font-medium">Include in net worth</p><p className="text-xs text-muted">Turn off for accounts you want to track separately.</p></div><Switch checked={inNet} onChange={setInNet} label="Include in net worth" /></div>
+      </div>
+    </Modal>
+  );
+}

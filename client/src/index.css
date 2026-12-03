@@ -1,0 +1,110 @@
+@import "@fontsource-variable/inter";
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-pos: var(--pos);
+  --color-pos-soft: var(--pos-soft);
+  --color-neg: var(--neg);
+  --color-neg-soft: var(--neg-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --shadow-card: var(--shadow);
+  --radius-card: 16px;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #f5f6fa;
+  --surface: #ffffff;
+  --surface-2: #f0f2f8;
+  --line: #e5e8f0;
+  --ink: #111827;
+  --muted: #5d667a;
+  --subtle: #8a93a6;
+  --brand: #5b5bd6;
+  --brand-strong: #4747c2;
+  --brand-soft: #ececfd;
+  --pos: #0b7a44;
+  --pos-soft: #e3f6ec;
+  --neg: #cf2a1f;
+  --neg-soft: #fdeceb;
+  --warn: #a35a05;
+  --warn-soft: #fdf1de;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05);
+  --grid: #e8ebf3;
+  /* Validated categorical series (fixed order) */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --surface-ring: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0a0d14;
+  --surface: #121722;
+  --surface-2: #1a2030;
+  --line: #242b3c;
+  --ink: #eef1f8;
+  --muted: #9ba5ba;
+  --subtle: #6c7691;
+  --brand: #8d8df7;
+  --brand-strong: #a5a5fb;
+  --brand-soft: #23244a;
+  --pos: #3fd695;
+  --pos-soft: #12301f;
+  --neg: #f87474;
+  --neg-soft: #3a1717;
+  --warn: #f5b942;
+  --warn-soft: #382a0c;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  --grid: #222a3b;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+  --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+  --surface-ring: #121722;
+}
+
+html, body, #root { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01", "tnum";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum", "cv11"; }
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+::selection { background: color-mix(in srgb, var(--brand) 28%, transparent); }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 8px; }
+
+/* Motion */
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes slide-in-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.anim-up { animation: fade-up .35s cubic-bezier(.2,.7,.2,1) both; }
+.anim-fade { animation: fade-in .2s ease both; }
+.anim-pop { animation: pop .18s cubic-bezier(.2,.7,.2,1) both; }
+.anim-slide { animation: slide-in-right .24s cubic-bezier(.2,.7,.2,1) both; }
+.skeleton { position: relative; overflow: hidden; background: var(--surface-2); border-radius: 8px; }
+.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 7%, transparent), transparent); animation: shimmer 1.4s infinite; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.recharts-wrapper:focus, .recharts-surface:focus { outline: none; }
+.recharts-sankey-link { transition: fill-opacity .15s; }
+.widget-dragging { opacity: .45; transform: scale(.985); }

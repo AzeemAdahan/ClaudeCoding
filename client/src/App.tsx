@@ -1,0 +1,77 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { api } from './lib/api';
+import { setCurrency } from './lib/format';
+import { useSession } from './lib/hooks';
+import { Shell } from './components/Layout';
+import { OAuthResume } from './components/plaid';
+import { SignIn, signInWithPlaid } from './pages/SignIn';
+import { Skeleton, ToastHost } from './components/ui';
+import { Dashboard } from './pages/Dashboard';
+import { Transactions } from './pages/Transactions';
+import { Accounts } from './pages/Accounts';
+import { Budgets } from './pages/Budgets';
+import { Recurring } from './pages/Recurring';
+import { Reports } from './pages/Reports';
+import { Goals } from './pages/Goals';
+import { Categories } from './pages/Categories';
+import { SettingsPage } from './pages/Settings';
+
+function Gate() {
+  const { data, isLoading, error } = useSession();
+  const qc = useQueryClient();
+  useEffect(() => {
+    const h = () => qc.invalidateQueries({ queryKey: ['session'] });
+    window.addEventListener('ledger:unauth', h);
+    return () => window.removeEventListener('ledger:unauth', h);
+  }, [qc]);
+  useEffect(() => { if (data?.user) setCurrency(data.user.currency); }, [data?.user]);
+
+  if (isLoading) return <div className="min-h-dvh grid place-items-center"><Skeleton className="h-10 w-40" /></div>;
+  if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">Can't reach the Ledger server. Is it running?</div>;
+  if (!data.user) return <SignIn config={data.config} />;
+  return (
+    <Routes>
+      <Route element={<Shell />}>
+        <Route index element={<Dashboard />} />
+        <Route path="transactions" element={<Transactions />} />
+        <Route path="accounts" element={<Accounts />} />
+        <Route path="budgets" element={<Budgets />} />
+        <Route path="recurring" element={<Recurring />} />
+        <Route path="reports" element={<Reports />} />
+        <Route path="goals" element={<Goals />} />
+        <Route path="categories" element={<Categories />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}
+
+function OAuthRoute() {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  return (
+    <OAuthResume
+      onDone={() => nav('/', { replace: true })}
+      onSuccess={async (purpose, pt) => {
+        if (purpose === 'signin') await signInWithPlaid(pt);
+        else await api.post('/plaid/exchange', { public_token: pt });
+        await qc.invalidateQueries();
+      }}
+    />
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/oauth" element={<OAuthRoute />} />
+        <Route path="/*" element={<Gate />} />
+      </Routes>
+      <ToastHost />
+    </BrowserRouter>
+  );
+}

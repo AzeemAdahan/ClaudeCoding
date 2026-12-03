@@ -1,0 +1,199 @@
+import { DatabaseSync } from 'node:sqlite';
+
+export type DB = DatabaseSync;
+type P = string | number | null | bigint | Uint8Array | undefined | boolean;
+const norm = (p: P[]) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v)) as (string | number | null | bigint | Uint8Array)[];
+
+export const all = <T = any>(db: DB, sql: string, ...p: P[]): T[] => db.prepare(sql).all(...norm(p)) as T[];
+export const get = <T = any>(db: DB, sql: string, ...p: P[]): T | undefined => db.prepare(sql).get(...norm(p)) as T | undefined;
+export const run = (db: DB, sql: string, ...p: P[]) => {
+  const r = db.prepare(sql).run(...norm(p));
+  return { changes: Number(r.changes), id: Number(r.lastInsertRowid) };
+};
+
+let depth = 0;
+export function tx<T>(db: DB, fn: () => T): T {
+  if (depth > 0) return fn();
+  db.exec('BEGIN');
+  depth++;
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    depth--;
+  }
+}
+
+const SCHEMA = `
+create table if not exists users (
+  id integer primary key autoincrement,
+  name text not null default 'You',
+  is_demo integer not null default 0,
+  currency text not null default 'USD',
+  created_at text not null default (datetime('now'))
+);
+create table if not exists sessions (
+  token_hash text primary key,
+  user_id integer not null references users(id) on delete cascade,
+  expires_at integer not null,
+  created_at text not null default (datetime('now'))
+);
+create table if not exists plaid_items (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  item_id text not null unique,
+  institution_id text,
+  institution_name text,
+  access_token_enc text not null,
+  cursor text,
+  status text not null default 'ok',
+  error text,
+  last_synced_at text,
+  created_at text not null default (datetime('now'))
+);
+create table if not exists accounts (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  item_id integer references plaid_items(id) on delete cascade,
+  plaid_account_id text,
+  name text not null,
+  official_name text,
+  institution text,
+  type text not null default 'checking',
+  subtype text,
+  mask text,
+  balance integer not null default 0,
+  available integer,
+  currency text not null default 'USD',
+  is_manual integer not null default 0,
+  is_hidden integer not null default 0,
+  in_networth integer not null default 1,
+  fingerprint text,
+  sort integer not null default 0,
+  created_at text not null default (datetime('now')),
+  unique (user_id, plaid_account_id)
+);
+create table if not exists account_snapshots (
+  account_id integer not null references accounts(id) on delete cascade,
+  date text not null,
+  balance integer not null,
+  primary key (account_id, date)
+);
+create table if not exists categories (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  name text not null,
+  kind text not null check (kind in ('income','expense','transfer')),
+  color text not null default '#8b95a7',
+  icon text not null default 'tag',
+  sort integer not null default 0,
+  unique (user_id, name)
+);
+create table if not exists transactions (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  account_id integer not null references accounts(id) on delete cascade,
+  plaid_id text,
+  date text not null,
+  amount integer not null,
+  name text not null,
+  merchant text not null,
+  category_id integer references categories(id) on delete set null,
+  category_locked integer not null default 0,
+  notes text not null default '',
+  tags text not null default '',
+  pending integer not null default 0,
+  is_manual integer not null default 0,
+  excluded integer not null default 0,
+  recurring_id integer,
+  created_at text not null default (datetime('now')),
+  unique (user_id, plaid_id)
+);
+create index if not exists idx_tx_user_date on transactions(user_id, date);
+create index if not exists idx_tx_cat on transactions(user_id, category_id);
+create index if not exists idx_tx_acct on transactions(account_id, date);
+create index if not exists idx_tx_merchant on transactions(user_id, merchant);
+create table if not exists rules (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  field text not null default 'merchant' check (field in ('merchant','name')),
+  op text not null default 'contains' check (op in ('contains','equals','starts')),
+  pattern text not null,
+  category_id integer references categories(id) on delete cascade,
+  rename_to text,
+  sort integer not null default 0
+);
+create table if not exists budgets (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  category_id integer not null references categories(id) on delete cascade,
+  amount integer not null,
+  unique (user_id, category_id)
+);
+create table if not exists recurring (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  name text not null,
+  kind text not null default 'bill' check (kind in ('bill','subscription','income')),
+  amount integer not null,
+  prev_amount integer,
+  frequency text not null default 'monthly' check (frequency in ('weekly','biweekly','monthly','quarterly','yearly')),
+  next_due text not null,
+  last_paid text,
+  category_id integer references categories(id) on delete set null,
+  account_id integer references accounts(id) on delete set null,
+  match_pattern text,
+  status text not null default 'active' check (status in ('active','paused','cancelled','dismissed')),
+  auto_detected integer not null default 0,
+  url text,
+  notes text not null default '',
+  created_at text not null default (datetime('now'))
+);
+create table if not exists goals (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  name text not null,
+  target integer not null,
+  saved integer not null default 0,
+  target_date text,
+  color text not null default '#257de0',
+  icon text not null default 'target',
+  archived integer not null default 0,
+  created_at text not null default (datetime('now'))
+);
+create table if not exists goal_entries (
+  id integer primary key autoincrement,
+  goal_id integer not null references goals(id) on delete cascade,
+  date text not null,
+  amount integer not null,
+  note text not null default ''
+);
+create table if not exists dashboards (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  name text not null,
+  icon text not null default 'layout-dashboard',
+  sort integer not null default 0,
+  created_at text not null default (datetime('now'))
+);
+create table if not exists widgets (
+  id integer primary key autoincrement,
+  dashboard_id integer not null references dashboards(id) on delete cascade,
+  type text not null,
+  title text not null default '',
+  config text not null default '{}',
+  span integer not null default 6,
+  sort integer not null default 0
+);
+`;
+
+export function openDb(path: string): DB {
+  const db = new DatabaseSync(path);
+  db.exec('pragma journal_mode = WAL; pragma foreign_keys = ON; pragma busy_timeout = 5000;');
+  db.exec(SCHEMA);
+  return db;
+}
