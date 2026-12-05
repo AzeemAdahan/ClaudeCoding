@@ -1,12 +1,41 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, get, run, tx } from '../db.js';
+import { all, get, run, tx, type DB } from '../db.js';
 import { uid } from '../auth.js';
 import { applyRulesToAll, seedCategories } from '../categories.js';
 import { HttpError, id, parse } from '../util.js';
 import type { Ctx } from '../sync.js';
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** Move everything from some categories into one, combine their budgets, then remove the emptied ones. */
+export function mergeCategories(db: DB, userId: number, fromIds: number[], intoId: number, name?: string) {
+  const ids = [...new Set(fromIds)].filter((x) => x !== intoId);
+  const into = get<any>(db, 'select * from categories where id=? and user_id=?', intoId, userId);
+  if (!into) throw new HttpError(404, 'Category not found');
+  const froms = ids.map((x) => get<any>(db, 'select * from categories where id=? and user_id=?', x, userId));
+  if (froms.some((f) => !f)) throw new HttpError(404, 'Category not found');
+  if (froms.some((f) => f.kind !== into.kind)) throw new HttpError(400, 'Only categories of the same type can be combined');
+  const newName = name?.trim();
+  if (newName && get(db, `select 1 x from categories where user_id=? and lower(name)=lower(?) and id != ? and id not in (${ids.concat(0).join(',')})`, userId, newName, intoId)) throw new HttpError(409, 'A category with that name already exists');
+  let moved = 0;
+  tx(db, () => {
+    for (const f of ids) {
+      moved += run(db, 'update transactions set category_id=? where category_id=? and user_id=?', intoId, f, userId).changes;
+      run(db, 'update rules set category_id=? where category_id=? and user_id=?', intoId, f, userId);
+      run(db, 'update recurring set category_id=? where category_id=? and user_id=?', intoId, f, userId);
+      // Two budgets for one thing become one budget that adds them up.
+      const b = get<{ amount: number }>(db, 'select amount from budgets where category_id=? and user_id=?', f, userId);
+      if (b) {
+        if (get(db, 'select 1 x from budgets where category_id=? and user_id=?', intoId, userId)) run(db, 'update budgets set amount = amount + ? where category_id=? and user_id=?', b.amount, intoId, userId);
+        else run(db, 'update budgets set category_id=? where category_id=? and user_id=?', intoId, f, userId);
+      }
+      run(db, 'delete from categories where id=?', f);
+    }
+    if (newName) run(db, 'update categories set name=? where id=?', newName, intoId);
+  });
+  return { moved, category: get(db, 'select * from categories where id=?', intoId) };
+}
 
 export function categoriesRouter({ db }: Ctx) {
   const r = Router();
@@ -27,6 +56,12 @@ export function categoriesRouter({ db }: Ctx) {
   });
 
   /** Put back any of the built in categories you removed. Existing ones are left alone. */
+  r.post('/merge', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({ from_ids: z.array(z.number().int()).min(1).max(40), into_id: z.number().int(), name: z.string().trim().min(1).max(40).optional() }), req.body);
+    res.json(mergeCategories(db, userId, b.from_ids, b.into_id, b.name));
+  });
+
   r.post('/restore-defaults', (req, res) => {
     const userId = uid(req);
     const before = get<{ n: number }>(db, 'select count(*) n from categories where user_id=?', userId)?.n ?? 0;

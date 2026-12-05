@@ -421,6 +421,32 @@ test('a scanned transaction can be moved to the right card afterwards', async ()
   assert.equal(await bal(other.id), b2 - 2500, 'the right card takes the new amount');
 });
 
+test('combining categories moves transactions, rules and budgets and keeps one name', async () => {
+  const mk = async (name: string) => (await api('/categories', { body: { name, kind: 'expense', color: '#112233', icon: 'tag' } })).json;
+  const [a, b] = [await mk('Restaurants Merge'), await mk('Eat out Merge')];
+  const acct = (await api('/accounts')).json.accounts.find((x: any) => !x.item_id && x.type === 'checking');
+  await api('/transactions', { body: { account_id: acct.id, date: day(1), amount: -1000, name: 'Pho Place', category_id: a.id } });
+  await api('/transactions', { body: { account_id: acct.id, date: day(1), amount: -2000, name: 'Taco Truck', category_id: b.id } });
+  await api('/rules', { body: { field: 'merchant', op: 'contains', pattern: 'taco truck', category_id: b.id } });
+  await api('/budgets', { method: 'PUT', body: { category_id: a.id, amount: 20000 } });
+  await api('/budgets', { method: 'PUT', body: { category_id: b.id, amount: 15000 } });
+  const bad = await api('/categories/merge', { body: { from_ids: [(await api('/categories')).json.find((c: any) => c.kind === 'income').id], into_id: a.id } });
+  assert.equal(bad.status, 400, 'income cannot be folded into spending');
+  const r = await api('/categories/merge', { body: { from_ids: [b.id], into_id: a.id, name: 'Restaurants & Dining Out' } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.moved, 1, 'the transaction filed under the merged-away category moved');
+  const cats = (await api('/categories')).json;
+  assert.ok(!cats.some((c: any) => c.id === b.id), 'the emptied category is gone');
+  const kept = cats.find((c: any) => c.id === a.id);
+  assert.equal(kept.name, 'Restaurants & Dining Out');
+  assert.equal(kept.tx_count, 2);
+  const budgets = (await api('/budgets')).json.items.filter((x: any) => x.category_id === a.id);
+  assert.equal(budgets.length, 1);
+  assert.equal(budgets[0].amount ?? budgets[0].budget, 35000, 'budgets add up');
+  const rules = (await api('/rules')).json;
+  assert.equal(rules.find((x: any) => x.pattern === 'taco truck').category_id, a.id, 'rules follow');
+});
+
 test('one screenshot with many transactions files every one', async () => {
   const list = [
     'Recent activity', 'Dec 4', "Blue Cafe  -$8.40", "Corner Market  -$54.12", 'Dec 3', 'Streamly  -$15.49', 'Payroll deposit  +$2,500.00', 'Available balance $4,100.00',

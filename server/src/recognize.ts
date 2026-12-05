@@ -99,6 +99,8 @@ export function makeCategorizer(db: DB, userId: number) {
   const resolve = (canonical: string, prefer: string[] = [], kind: string = 'expense'): number | null => {
     const names = [...prefer, canonical, ...(ALIASES[canonical] ?? [])];
     for (const n of names) { const c = byName.get(n.toLowerCase()); if (c && c.kind === kind) return c.id; }
+    // A combined category like "Restaurants & Dining Out" still counts as the home for eating out.
+    if (canonical === 'Dining Out') return cats.find((c) => c.kind === kind && /restaurant|dining|eat(ing)? out|take ?(out|away)/i.test(c.name))?.id ?? null;
     return null;
   };
 

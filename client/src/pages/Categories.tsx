@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Pencil, Plus, RotateCcw, Sparkles, Trash2, Wand2 } from 'lucide-react';
+import { ArrowRight, Check, Merge, Pencil, Plus, RotateCcw, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useCategories, useRules } from '../lib/hooks';
 import { toast, useShowIncome } from '../lib/store';
 import type { Category, Kind, Rule } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { CategorySelect, IconPicker, Tabs } from '../components/shared';
-import { Badge, Button, Card, CategoryPill, ColorPicker, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Skeleton, cx } from '../components/ui';
+import { Badge, Button, Card, CategoryPill, Checkbox, ColorPicker, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Skeleton, cx } from '../components/ui';
+
+const EAT_OUT = /restaurant|dining|eat(ing)?\s*out|take\s*-?\s*(out|away)|takeaway|takeout/i;
 
 const KINDS: { k: Kind; label: string; sub: string }[] = [
   { k: 'expense', label: 'Spending', sub: 'Counts toward spending and budgets' },
@@ -22,6 +24,9 @@ export function Categories() {
   const [editCat, setEditCat] = useState<Category | 'new' | null>(null);
   const [editRule, setEditRule] = useState<Rule | 'new' | null>(null);
   const [removing, setRemoving] = useState<Category | null>(null);
+  const [merge, setMerge] = useState<{ ids: number[]; name: string } | 'open' | null>(null);
+  // Categories that are probably the same thing, like Restaurants and Eat out / Take out.
+  const eatOut = (cats ?? []).filter((c) => c.kind === 'expense' && EAT_OUT.test(c.name));
   const [reassign, setReassign] = useState<number | null>(null);
   const delCat = useAction((v: { id: number; to: number | null }) => api.del(`/categories/${v.id}${v.to ? `?reassign_to=${v.to}` : ''}`), { success: 'Category deleted', onSuccess: () => setRemoving(null) });
   const delRule = useAction((id: number) => api.del(`/rules/${id}`), { success: 'Rule deleted' });
@@ -32,7 +37,7 @@ export function Categories() {
   return (
     <div>
       <PageHeader title="Categories & Rules" sub="Shape how Finance Pro sorts your money."
-        actions={tab === 'categories' ? <><Button size="sm" icon={<Sparkles size={15} />} loading={autoSort.isPending} onClick={() => autoSort.mutate()}>Auto-sort</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditCat('new')}>New category</Button></> : <><Button size="sm" icon={<Wand2 size={15} />} loading={apply.isPending} onClick={() => apply.mutate()}>Apply to all</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditRule('new')}>New rule</Button></>} />
+        actions={tab === 'categories' ? <><Button size="sm" icon={<Merge size={15} />} onClick={() => setMerge('open')}>Combine</Button><Button size="sm" icon={<Sparkles size={15} />} loading={autoSort.isPending} onClick={() => autoSort.mutate()}>Auto-sort</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditCat('new')}>New category</Button></> : <><Button size="sm" icon={<Wand2 size={15} />} loading={apply.isPending} onClick={() => apply.mutate()}>Apply to all</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditRule('new')}>New rule</Button></>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'categories', label: 'Categories', count: cats?.length }, { value: 'rules', label: 'Rules', count: rules?.length }]} />
 
       {tab === 'categories' && (!cats ? <Skeleton className="h-96" /> : (
@@ -41,6 +46,16 @@ export function Categories() {
             <Sparkles size={18} className="text-brand mt-0.5 shrink-0" />
             <p className="text-muted leading-relaxed"><b className="text-ink font-semibold">Finance Pro sorts for you.</b> It checks your rules, then what you picked for the same merchant before, then recognizes restaurants, grocery stores, gas, streaming and more. Add a category and any merchant with that word in its name lands there. Fix one and it remembers.</p>
           </div>
+          {eatOut.length > 1 && (
+            <div className="rounded-[22px] border border-brand/30 bg-surface p-4 flex gap-3 items-start">
+              <Merge size={18} className="text-brand mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">Combine your eating out categories?</p>
+                <p className="text-[13px] text-muted mt-0.5">{eatOut.map((c) => c.name).join(', ')} all cover the same thing. Put them together and every transaction, rule and budget moves along.</p>
+                <Button size="sm" variant="primary" className="mt-3" onClick={() => setMerge({ ids: eatOut.map((c) => c.id), name: 'Restaurants & Dining Out' })}>Combine them</Button>
+              </div>
+            </div>
+          )}
           {KINDS.filter((x) => showIncome || x.k !== 'income').map(({ k, label, sub }) => (
             <section key={k} className="anim-up">
               <div className="mb-2.5 px-1"><h2 className="text-[15px] font-semibold">{label}</h2><p className="text-xs text-muted">{sub}</p></div>
@@ -83,6 +98,7 @@ export function Categories() {
       ))}
 
       <CategoryModal target={editCat} onClose={() => setEditCat(null)} />
+      <MergeModal open={merge !== null} preset={merge && merge !== 'open' ? merge : null} cats={cats ?? []} onClose={() => setMerge(null)} />
       <RuleModal target={editRule} onClose={() => setEditRule(null)} />
       <Modal open={Boolean(removing)} onClose={() => setRemoving(null)} title={`Delete “${removing?.name}”?`} size="sm"
         footer={<><Button onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger" loading={delCat.isPending} onClick={() => delCat.mutate({ id: removing!.id, to: reassign })}>Delete</Button></>}>
@@ -132,6 +148,49 @@ function RuleModal({ target, onClose }: { target: Rule | 'new' | null; onClose: 
         <Field label="Text"><Input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="e.g. starbucks" autoFocus maxLength={80} /></Field>
         <Field label="Set category to"><CategorySelect value={cat} onChange={setCat} noneLabel="Don't change" /></Field>
         <Field label="Rename merchant to" hint="Optional."><Input value={rename} onChange={(e) => setRename(e.target.value)} placeholder="e.g. Starbucks" maxLength={60} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
+/** Pick two or more categories, choose one name, and everything in them lands in a single category. */
+function MergeModal({ open, preset, cats, onClose }: { open: boolean; preset: { ids: number[]; name: string } | null; cats: Category[]; onClose: () => void }) {
+  const showIncome = useShowIncome();
+  const [picked, setPicked] = useState<number[]>([]);
+  const [name, setName] = useState('');
+  const [touched, setTouched] = useState(false);
+  useEffect(() => { if (open) { setPicked(preset?.ids ?? []); setName(preset?.name ?? ''); setTouched(Boolean(preset)); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = picked.map((i) => cats.find((c) => c.id === i)).filter(Boolean) as Category[];
+  const kind = chosen[0]?.kind;
+  const into = [...chosen].sort((a, b) => (b.tx_count ?? 0) - (a.tx_count ?? 0))[0];
+  const moving = chosen.filter((c) => c.id !== into?.id).reduce((n, c) => n + (c.tx_count ?? 0), 0);
+  const total = chosen.reduce((n, c) => n + (c.tx_count ?? 0), 0);
+  const toggle = (c: Category) => setPicked((l) => {
+    const next = l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id];
+    if (!touched) { const best = next.map((i) => cats.find((x) => x.id === i)!).sort((a, b) => (b.tx_count ?? 0) - (a.tx_count ?? 0))[0]; setName(best?.name ?? ''); }
+    return next;
+  });
+  const go = useAction(() => api.post<{ moved: number }>('/categories/merge', { from_ids: chosen.filter((c) => c.id !== into!.id).map((c) => c.id), into_id: into!.id, name: name.trim() }), {
+    onSuccess: () => { toast.success(`Combined into “${name.trim()}”`); onClose(); },
+  });
+  return (
+    <Modal open={open} onClose={onClose} title="Combine categories" description="Pick the ones that are really the same thing. Their transactions, rules and budgets all move into one category."
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" icon={<Merge size={15} />} loading={go.isPending} disabled={chosen.length < 2 || !name.trim()} onClick={() => go.mutate()}>{chosen.length < 2 ? 'Pick two or more' : `Combine ${chosen.length}`}</Button></>}>
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-line divide-y divide-line overflow-hidden max-h-[40vh] overflow-y-auto">
+          {cats.filter((c) => showIncome || c.kind !== 'income').sort((a, b) => Number(preset?.ids.includes(b.id) ?? 0) - Number(preset?.ids.includes(a.id) ?? 0)).map((c) => {
+            const on = picked.includes(c.id), off = Boolean(kind) && c.kind !== kind;
+            return (
+              <label key={c.id} className={cx('flex items-center gap-3 px-3.5 py-2.5 cursor-pointer', off && 'opacity-40 pointer-events-none')}>
+                <Checkbox checked={on} onChange={() => toggle(c)} />
+                <span className="size-8 rounded-lg grid place-items-center text-white shrink-0" style={{ background: c.color }}><Icon name={c.icon} size={15} /></span>
+                <span className="min-w-0 flex-1"><span className="block text-sm font-medium truncate">{c.name}</span><span className="block text-xs text-muted num">{c.tx_count ?? 0} {c.tx_count === 1 ? 'transaction' : 'transactions'}</span></span>
+              </label>
+            );
+          })}
+        </div>
+        <Field label="Call it" hint={chosen.length > 1 ? `${total} transactions will sit under this name.` : undefined}><Input value={name} onChange={(e) => { setName(e.target.value); setTouched(true); }} maxLength={40} placeholder="e.g. Restaurants & Dining Out" /></Field>
+        {chosen.length > 1 && <p className="text-xs text-muted flex gap-1.5"><Check size={14} className="text-pos shrink-0 mt-px" />{moving} {moving === 1 ? 'transaction moves' : 'transactions move'}. Budgets for these add up. The extra categories are removed.</p>}
       </div>
     </Modal>
   );
