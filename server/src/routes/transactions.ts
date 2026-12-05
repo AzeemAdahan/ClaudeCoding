@@ -284,19 +284,20 @@ export function transactionsRouter({ db }: Ctx) {
     const t = get<any>(db, 'select * from transactions where id=? and user_id=?', tid, userId);
     if (!t) throw new HttpError(404, 'Transaction not found');
     const b = parse(z.object({
-      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), amount: z.number().int().optional(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), amount: z.number().int().refine((n) => n !== 0, 'Amount cannot be zero').optional(), account_id: z.number().int().optional(),
       name: z.string().trim().min(1).max(120).optional(), merchant: z.string().trim().min(1).max(80).optional(),
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
       trip_id: z.number().int().nullable().optional(), trip_cat: z.string().max(30).nullable().optional(),
       excluded: z.boolean().optional(), needs_review: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
     }), req.body);
-    if (!t.is_manual && (b.amount !== undefined || b.date !== undefined)) throw new HttpError(400, 'Amount and date of bank transactions are managed by your bank');
+    if (!t.is_manual && (b.amount !== undefined || b.date !== undefined || b.account_id !== undefined)) throw new HttpError(400, 'Amount, date and account of bank transactions are managed by your bank');
+    if (b.account_id !== undefined && b.account_id !== t.account_id && !get(db, 'select 1 x from accounts where id=? and user_id=?', b.account_id, userId)) throw new HttpError(400, 'Unknown account');
     let also = 0;
     tx(db, () => {
       const catChanged = b.category_id !== undefined;
       const merchChanged = b.merchant !== undefined && b.merchant !== t.merchant;
-      run(db, `update transactions set date=?, amount=?, name=?, merchant=?, category_id=?, cat_source=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
-        b.date ?? t.date, b.amount ?? t.amount, b.name ?? t.name, b.merchant ?? t.merchant,
+      run(db, `update transactions set account_id=?, date=?, amount=?, name=?, merchant=?, category_id=?, cat_source=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
+        b.account_id ?? t.account_id, b.date ?? t.date, b.amount ?? t.amount, b.name ?? t.name, b.merchant ?? t.merchant,
         catChanged ? b.category_id : t.category_id, catChanged ? 'you' : t.cat_source, catChanged || merchChanged ? 1 : t.category_locked,
         b.notes ?? t.notes, b.tags ?? t.tags, b.excluded === undefined ? t.excluded : b.excluded,
         b.needs_review === undefined ? (catChanged ? 0 : t.needs_review) : b.needs_review, tid);
@@ -306,11 +307,19 @@ export function transactionsRouter({ db }: Ctx) {
         if (!ok) throw new HttpError(400, 'Unknown trip');
         run(db, 'update transactions set trip_id=?, trip_cat=? where id=?', b.trip_id, b.trip_id === null ? null : b.trip_cat ?? t.trip_cat ?? 'Other', tid);
       } else if (b.trip_cat !== undefined && t.trip_id) run(db, 'update transactions set trip_cat=? where id=?', b.trip_cat, tid);
-      if (t.is_manual && b.amount !== undefined && b.amount !== t.amount) {
-        const a = get<any>(db, 'select item_id from accounts where id=?', t.account_id);
-        if (a.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount - t.amount, t.account_id);
+      // Keep manual account balances true: take the old amount off the old account, put the new amount on the new one.
+      const amount = b.amount ?? t.amount, acctId = b.account_id ?? t.account_id;
+      if (t.is_manual && (amount !== t.amount || acctId !== t.account_id)) {
+        const was = get<any>(db, 'select item_id from accounts where id=?', t.account_id), now = get<any>(db, 'select item_id from accounts where id=?', acctId);
+        if (was.item_id == null) run(db, 'update accounts set balance = balance - ? where id=?', t.amount, t.account_id);
+        if (now.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', amount, acctId);
       }
-      if (b.amount !== undefined && b.amount !== t.amount) rescaleExpense(db, tid, Math.abs(b.amount));
+      // A split expense keeps its own copy of the date and name, and only makes sense as money out.
+      if (t.amount < 0 && amount > 0) forgetExpenseFor(db, [tid]);
+      else {
+        if (amount !== t.amount) rescaleExpense(db, tid, Math.abs(amount));
+        if (b.date !== undefined || b.merchant !== undefined) run(db, 'update trip_expenses set date=?, merchant=? where tx_id=?', b.date ?? t.date, b.merchant ?? t.merchant, tid);
+      }
       const merchant = b.merchant ?? t.merchant;
       // Learning: the same merchant waiting in the review inbox follows your choice.
       if (catChanged && b.category_id != null) {

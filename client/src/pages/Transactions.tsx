@@ -209,6 +209,11 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   const [picking, setPicking] = useState(false);
   const [tripId, setTripId] = useState<number | ''>('');
   const [tripCat, setTripCat] = useState('Other');
+  const [amount, setAmount] = useState('');
+  const [out, setOut] = useState(true);
+  const [date, setDate] = useState('');
+  const [account, setAccount] = useState<number | ''>('');
+  const { data: accts } = useAccounts();
   const trips = useApi<{ trips: { id: number; name: string }[] }>('/trips', {}, Boolean(tx));
   const last = useRef<number | null>(null);
 
@@ -216,12 +221,22 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
     if (tx && last.current !== tx.id) {
       last.current = tx.id;
       setMerchant(tx.merchant); setNotes(tx.notes); setTags(tx.tags); setExcluded(Boolean(tx.excluded)); setCat(undefined); setSimilar(true); setRule(false); setTripId(tx.trip_id ?? ''); setTripCat(tx.trip_cat ?? 'Other');
+      setAmount(String(Math.abs(tx.amount) / 100)); setOut(tx.amount < 0); setDate(tx.date); setAccount(tx.account_id);
     }
     if (!tx) last.current = null;
   }, [tx]);
 
+  // The bank owns amount, date and card on synced transactions. Everything you entered yourself can change.
+  const own = Boolean(tx?.is_manual);
+  const cents = Math.abs(toCents(amount || '0'));
+  const newAmount = (out ? -1 : 1) * cents;
+  const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const canSave = !own || (cents > 0 && validDate && account !== '');
   const save = useAction(() => api.patch(`/transactions/${tx!.id}`, {
     merchant: merchant.trim() || tx!.merchant, notes, tags, excluded,
+    ...(own && newAmount !== tx!.amount ? { amount: newAmount } : {}),
+    ...(own && date !== tx!.date ? { date } : {}),
+    ...(own && account !== '' && account !== tx!.account_id ? { account_id: account } : {}),
     ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
     ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
   }), { success: 'Saved', onSuccess: (r: any) => { if (r?.also_updated) toast.info(`Also set ${r.also_updated} more “${r.merchant}” in your review inbox`); onClose(); } });
@@ -232,14 +247,25 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   return (
     <>
       <Drawer open onClose={onClose} title="Transaction"
-        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => del.mutate([tx.id])}>Delete</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save changes</Button></>}>
+        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => del.mutate([tx.id])}>Delete</Button><Button variant="primary" loading={save.isPending} disabled={!canSave} onClick={() => save.mutate()}>Save changes</Button></>}>
         <div className="text-center pb-5 border-b border-line mb-5">
           <span className="inline-block"><CatBadge icon={shown.icon} color={shown.color} size={56} /></span>
-          <p className={cx('text-3xl font-semibold tracking-tight num mt-3', tx.amount > 0 && 'text-pos')}>{money(tx.amount, { sign: true })}</p>
-          <p className="text-sm text-muted mt-1">{fmtDate(tx.date, { year: true, weekday: true })} · {tx.account_name}{tx.account_mask ? ` ··${tx.account_mask}` : ''}</p>
+          <p className={cx('text-3xl font-semibold tracking-tight num mt-3', (own ? newAmount : tx.amount) > 0 && 'text-pos')}>{money(own ? newAmount || tx.amount : tx.amount, { sign: true })}</p>
+          <p className="text-sm text-muted mt-1">{fmtDate(own && validDate ? date : tx.date, { year: true, weekday: true })} · {own && account !== '' ? accts?.accounts.find((a) => a.id === account)?.name ?? tx.account_name : tx.account_name}{tx.account_mask && account === tx.account_id ? ` ··${tx.account_mask}` : ''}</p>
           {tx.pending ? <Badge className="mt-2" tone="warn">Pending</Badge> : null}
         </div>
         <div className="space-y-4">
+          {own ? (
+            <>
+              {tx.kind !== 'transfer' && <Segmented value={out ? 'out' : 'in'} onChange={(v) => setOut(v === 'out')} options={[{ value: 'out', label: 'Money out' }, { value: 'in', label: 'Money in' }]} />}
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Amount"><MoneyInput value={amount} onChange={setAmount} placeholder="0.00" /></Field>
+                <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+              </div>
+              <Field label="Card or account"><AccountSelect value={account} onChange={setAccount} /></Field>
+              {tx.kind === 'transfer' && <p className="text-xs text-muted -mt-1">This is one side of a transfer. If you change it, change the other side to match.</p>}
+            </>
+          ) : <p className="text-xs text-muted rounded-xl bg-surface-2 px-3 py-2.5">Amount, date and card come from your bank, so they can't be edited here.</p>}
           <Field label="Merchant"><Input value={merchant} onChange={(e) => setMerchant(e.target.value)} maxLength={80} /></Field>
           <div>
             <span className="block text-[13px] font-medium mb-1.5">Category</span>
@@ -269,7 +295,7 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
             <div><p className="text-sm font-medium">Hide from reports</p><p className="text-xs text-muted">Keeps it in your list but out of totals, budgets and charts.</p></div>
             <Switch checked={excluded} onChange={setExcluded} label="Hide from reports" />
           </div>
-          <p className="text-xs text-subtle break-words">Bank description: {tx.name}</p>
+          {!own && <p className="text-xs text-subtle break-words">Bank description: {tx.name}</p>}
         </div>
       </Drawer>
       <CategoryPicker open={picking} onClose={() => setPicking(false)} allowNone onPick={(c) => { setCat(c); setPicking(false); }} />

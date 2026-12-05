@@ -83,6 +83,37 @@ test('manual transactions move balances; transfers stay out of spending', async 
   assert.equal((await api('/transactions/transfer', { body: { from_account_id: chk.id, to_account_id: chk.id, amount: 100, date: day(0) } })).status, 400);
 });
 
+test('editing a transaction: amount, date, card, notes and tags all change, and balances follow', async () => {
+  const accts = (await api('/accounts')).json.accounts;
+  const chk = accts.find((a: any) => a.type === 'checking'), visa = accts.find((a: any) => a.type === 'credit');
+  const bal = async (id: number) => (await api('/accounts')).json.accounts.find((a: any) => a.id === id).balance as number;
+  const c0 = await bal(chk.id), v0 = await bal(visa.id);
+  const made = (await api('/transactions', { body: { account_id: chk.id, date: day(2), amount: -5000, name: 'Edit me' } })).json;
+  assert.equal(await bal(chk.id), c0 - 5000);
+
+  // Everything at once: amount, date, card, notes, tags.
+  const ed = await api('/transactions/' + made.id, { method: 'PATCH', body: { amount: -7500, date: day(4), account_id: visa.id, notes: 'Birthday', tags: 'gift, family' } });
+  assert.equal(ed.status, 200);
+  assert.equal(ed.json.amount, -7500); assert.equal(ed.json.date, day(4)); assert.equal(ed.json.account_id, visa.id);
+  assert.equal(ed.json.notes, 'Birthday'); assert.match(ed.json.tags, /gift/);
+  assert.equal(await bal(chk.id), c0, 'checking gets its money back');
+  assert.equal(await bal(visa.id), v0 - 7500, 'the card takes the new amount');
+
+  // Flip to income on the same card.
+  await api('/transactions/' + made.id, { method: 'PATCH', body: { amount: 7500 } });
+  assert.equal(await bal(visa.id), v0 + 7500);
+  // Moving only the card also moves the money.
+  await api('/transactions/' + made.id, { method: 'PATCH', body: { account_id: chk.id } });
+  assert.equal(await bal(visa.id), v0); assert.equal(await bal(chk.id), c0 + 7500);
+
+  assert.equal((await api('/transactions/' + made.id, { method: 'PATCH', body: { account_id: 999999 } })).status, 400, 'unknown card');
+  assert.equal((await api('/transactions/' + made.id, { method: 'PATCH', body: { amount: 0 } })).status, 400, 'zero amount');
+  await api('/transactions/' + made.id, { method: 'PATCH', body: { notes: 'Only a note' } });
+  assert.equal(await bal(chk.id), c0 + 7500, 'editing a note never touches the balance');
+  await api('/transactions/' + made.id, { method: 'DELETE' });
+  assert.equal(await bal(chk.id), c0, 'deleting after edits leaves the balance where it started');
+});
+
 test('budgets: rollover carries last month forward; suggestions come from history', async () => {
   const cats = (await api('/categories')).json;
   const groceries = cats.find((c: any) => c.name === 'Groceries');
