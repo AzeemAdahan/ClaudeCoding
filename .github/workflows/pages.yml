@@ -1,0 +1,44 @@
+# Publishes the phone-only version of Ledger to GitHub Pages (free, https, always on).
+# One time: repo Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Publish the phone app
+
+on:
+  push:
+    branches: [main, claude/finance-tracker-plaid-auth-ibw0fq]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:local
+      - run: npm run build:local
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: client/dist-local
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

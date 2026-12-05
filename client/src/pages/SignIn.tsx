@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarCheck, Check, Lock, PlayCircle, ShieldCheck, Landmark, Sparkles } from 'lucide-react';
 import { useState } from 'react';
-import { api } from '../lib/api';
+import { api, LOCAL } from '../lib/api';
 import { toast } from '../lib/store';
 import type { AppConfig } from '../lib/types';
 import { usePlaid } from '../components/plaid';
@@ -103,7 +103,7 @@ export function SignIn({ config }: { config: AppConfig }) {
         <div className="relative">
           <h2 className="text-3xl font-semibold tracking-tight leading-tight max-w-md">A calm plan for your money. Entirely yours.</h2>
           <ul className="mt-6 space-y-3 text-white/85 text-[15px]">
-            {[[CalendarCheck, 'A daily plan with habits, bills and goals'], [Sparkles, 'Budgets, debt payoff, forecasts and insights'], [ShieldCheck, 'Self-hosted. Your data never leaves your server']].map(([I, t]: any) => (
+            {[[CalendarCheck, 'A daily plan with habits, bills and goals'], [Sparkles, 'Budgets, debt payoff, forecasts and insights'], [ShieldCheck, (LOCAL ? 'Private by design. Your data stays on this iPhone' : 'Self-hosted. Your data never leaves your server')]].map(([I, t]: any) => (
               <li key={t} className="flex items-center gap-3"><span className="size-8 rounded-xl bg-white/12 grid place-items-center"><I size={17} /></span>{t}</li>
             ))}
           </ul>
@@ -115,7 +115,7 @@ export function SignIn({ config }: { config: AppConfig }) {
           <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold tracking-tight">Ledger</span></div>
           <h1 className="text-[30px] font-semibold tracking-tight">{setup ? 'Make it yours' : 'Welcome back'}</h1>
           <p className="text-muted mt-2 text-[15px] leading-relaxed">
-            {setup ? 'Pick a passcode. Everything stays on your server, and no bank connection is needed.' : 'Enter your passcode to unlock your money.'}
+            {setup ? (LOCAL ? 'Pick a passcode. Everything stays on this iPhone, and no bank connection is needed.' : 'Pick a passcode. Everything stays on your server, and no bank connection is needed.') : 'Enter your passcode to unlock your money.'}
           </p>
 
           {!plaidOwnerOnly && (
@@ -142,7 +142,7 @@ export function SignIn({ config }: { config: AppConfig }) {
             </>
           )}
 
-          <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />Your passcode is hashed on your server and never leaves it. Nothing is sent to anyone else.</p>
+          <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />{LOCAL ? 'Your passcode is hashed on this iPhone and never leaves it. Nothing is sent to anyone else.' : 'Your passcode is hashed on your server and never leaves it. Nothing is sent to anyone else.'}</p>
         </div>
       </section>
     </div>

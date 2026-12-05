@@ -1,0 +1,20 @@
+{
+  "name": "@ledger/local",
+  "private": true,
+  "type": "module",
+  "description": "Runs the Ledger server code inside the browser (SQLite via WebAssembly, saved in IndexedDB) so the app works with no server at all.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test/run.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0",
+    "buffer": "^6.0.3",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/sql.js": "^1.4.9",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.20.0"
+  }
+}

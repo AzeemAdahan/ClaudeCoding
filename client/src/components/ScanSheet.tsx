@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, ClipboardPaste, Loader2, RotateCcw, ScanText, Undo2, X } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, LOCAL } from '../lib/api';
 import { closeScan, toast, useUi } from '../lib/store';
 import { fmtDate, money } from '../lib/format';
 import { readScreenshot } from '../lib/ocr';
@@ -82,7 +82,7 @@ export function ScanSheet() {
             <Button variant="primary" icon={<Camera size={16} />} onClick={() => input.current?.click()}>Choose from photos</Button>
             <Button icon={<ClipboardPaste size={16} />} onClick={() => setPaste(true)}>Paste text instead</Button>
           </div>
-          <p className="text-xs text-subtle mt-5 leading-relaxed">The reading happens on this device. Your screenshot is never uploaded, only the text it contains goes to your own Ledger server.</p>
+          <p className="text-xs text-subtle mt-5 leading-relaxed">The reading happens on this device. Your screenshot is never uploaded.{LOCAL ? ' Even the text it contains stays on this iPhone.' : ' Only the text it contains goes to your own Ledger server.'}</p>
         </div>
       )}
 

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload } from 'lucide-react';
-import { api } from '../lib/api';
-import { ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
+import { useNavigate } from 'react-router-dom';
+import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload, ScanText } from 'lucide-react';
+import { api, LOCAL } from '../lib/api';
+import { openScan, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
+import { downloadApi, saveFile } from '../lib/files';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
 import { Badge, Button, Callout, Card, Field, Input, Modal, PageHeader, SectionTitle, Select, Switch } from '../components/ui';
 
@@ -24,7 +26,7 @@ export function SettingsPage() {
 
   const save = useAction(() => api.patch('/settings', { name: name.trim(), currency }), { success: 'Saved', invalidate: [['session'], ['settings']], onSuccess: () => setCurrency(currency) });
   const reset = useAction(() => api.post('/settings/reset', { confirm: 'RESET' }), { success: 'All data cleared', onSuccess: () => { setDanger(null); setConfirmText(''); } });
-  const wipe = useAction(() => api.post('/settings/delete-account', { confirm: 'DELETE' }), { onSuccess: () => { qc.clear(); location.href = '/'; } });
+  const wipe = useAction(() => api.post('/settings/delete-account', { confirm: 'DELETE' }), { onSuccess: () => { qc.clear(); location.href = import.meta.env.BASE_URL; } });
   const demo = Boolean(session?.user?.is_demo);
   const word = danger === 'reset' ? 'RESET' : 'DELETE';
 
@@ -61,20 +63,20 @@ export function SettingsPage() {
           </div>
         </Card>
 
-        <CaptureCard />
+        {LOCAL ? <LocalCapture /> : <CaptureCard />}
 
         {!demo && <Passcode />}
 
         <Card className="anim-up">
           <SectionTitle title="Your data" sub={data ? `${data.counts.transactions.toLocaleString()} transactions across ${data.counts.accounts} accounts` : undefined} />
           <div className="flex flex-wrap gap-2">
-            <a href="/api/transactions/export.csv" download><Button icon={<Download size={15} />}>Transactions (CSV)</Button></a>
+            <Button icon={<Download size={15} />} onClick={() => downloadApi('/transactions/export.csv', 'ledger-transactions.csv')}>Transactions (CSV)</Button>
             <SaveToPhone />
-            <a href="/api/settings/export" download><Button icon={<Download size={15} />}>Full backup (JSON)</Button></a>
-            <a href="/api/recurring/calendar.ics" download><Button icon={<CalendarDays size={15} />}>Bills for your calendar</Button></a>
+            <Button icon={<Download size={15} />} onClick={() => downloadApi('/settings/export', 'ledger-backup.json')}>Full backup (JSON)</Button>
+            <Button icon={<CalendarDays size={15} />} onClick={() => downloadApi('/recurring/calendar.ics', 'ledger-bills.ics')}>Bills for your calendar</Button>
             {!demo && <Restore />}
           </div>
-          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. A full backup restores on any Ledger server, which is how you move from your laptop to a hosted copy. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
+          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
         </Card>
 
         {session?.config.plaidEnabled && (
@@ -138,16 +140,8 @@ function SaveToPhone() {
   const save = useAction(async () => {
     const data = await api.get<any>('/settings/export');
     const name = `ledger-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
-    if (navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); }
-      catch (e: any) { if (e?.name === 'AbortError') return false; throw e; }
-    } else {
-      // Desktop browsers have no share sheet, so fall back to a normal download.
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file); a.download = name; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    }
+    const ok = await saveFile(name, JSON.stringify(data), 'application/json');
+    if (!ok) return false;
     localStorage.setItem(LAST_BACKUP, String(Date.now()));
     setLast(Date.now());
     return true;
@@ -194,6 +188,32 @@ function Copyable({ value, label }: { value: string; label: string }) {
       <button onClick={async () => { try { await navigator.clipboard.writeText(value); setDone(true); setTimeout(() => setDone(false), 1500); } catch { toast.error('Copy failed. Select it and copy by hand.'); } }}
         className="size-9 grid place-items-center rounded-xl text-muted hover:text-ink hover:bg-surface" aria-label={`Copy ${label}`}>{done ? <Check size={16} className="text-pos" /> : <Copy size={16} />}</button>
     </div>
+  );
+}
+
+/** Phone-only build: no server to post to, so the Shortcut opens a link that files the purchase on this device. */
+function LocalCapture() {
+  const nav = useNavigate();
+  const link = `${location.origin}${location.pathname}#/capture?merchant=`;
+  return (
+    <Card className="anim-up">
+      <SectionTitle title="Capture purchases" sub="Screenshot scanning works everywhere. Tap to pay needs one Shortcut." />
+      <div className="flex gap-3 rounded-2xl bg-brand-soft p-4 text-sm leading-relaxed">
+        <Smartphone size={18} className="text-brand shrink-0 mt-0.5" />
+        <p>Everything here lives on this iPhone, so there is no server for a Shortcut to post to. Two ways to log a purchase fast: screenshot the bank banner and tap <b>Scan a screenshot</b> (works inside the app, nothing leaves your phone), or use a Shortcut that opens a link after Apple Pay.</p>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan a screenshot</Button>
+        <Button size="sm" onClick={() => nav('/capture?merchant=Test%20Coffee&amount=4.50')}>Try the link</Button>
+      </div>
+      <h3 className="font-semibold text-[15px] mt-6 mb-2">Optional: file purchases after Apple Pay</h3>
+      <ol className="list-decimal pl-5 space-y-2 text-sm leading-relaxed text-muted marker:text-ink">
+        <li>Open <b className="text-ink">Shortcuts</b>, then <b className="text-ink">Automation</b>, then New Automation, then <b className="text-ink">Transaction</b>. Pick your cards and choose <b className="text-ink">Run Immediately</b>.</li>
+        <li>Add the action <b className="text-ink">Open URLs</b> and set it to this link, dropping the variables from the Transaction in after each equals sign:</li>
+      </ol>
+      <div className="mt-2 rounded-xl bg-surface-2 p-3 text-[13px] break-all"><code>{link}<span className="text-brand">Merchant</span>&amp;amount=<span className="text-brand">Amount</span>&amp;card=<span className="text-brand">Card or Pass</span></code></div>
+      <Callout tone="warn" className="mt-4">Heads up: an app on your Home Screen and Safari keep separate data on iPhone. A Shortcut opens links in Safari, so this link files into the Safari copy, not the Home Screen app. Pick one place to live. If you use the Home Screen app, use screenshots. If you use Ledger in Safari, the Shortcut works.</Callout>
+    </Card>
   );
 }
 

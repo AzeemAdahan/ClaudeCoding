@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { api } from './lib/api';
+import { api, LOCAL } from './lib/api';
 import { setCurrency } from './lib/format';
 import { useSession } from './lib/hooks';
 import { Shell } from './components/Layout';
@@ -24,6 +24,7 @@ import { People } from './pages/People';
 import { Tools } from './pages/Tools';
 import { Trips, TripDetailPage } from './pages/Trips';
 import { Onboarding } from './components/Onboarding';
+import { CaptureLink } from './pages/CaptureLink';
 
 function Gate() {
   const { data, isLoading, error } = useSession();
@@ -36,7 +37,7 @@ function Gate() {
   useEffect(() => { if (data?.user) setCurrency(data.user.currency); }, [data?.user]);
 
   if (isLoading) return <div className="min-h-dvh grid place-items-center"><Skeleton className="h-10 w-40" /></div>;
-  if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">Can't reach the Ledger server. Is it running?</div>;
+  if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">{LOCAL ? 'Ledger could not start on this device. Close the app and open it again.' : "Can't reach the Ledger server. Is it running?"}</div>;
   if (!data.user) return <SignIn config={data.config} />;
   if (data.user.onboarded === 0) return <Onboarding />;
   return (
@@ -48,6 +49,7 @@ function Gate() {
         <Route path="forecast" element={<Forecast />} />
         <Route path="people" element={<People />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="capture" element={<CaptureLink />} />
         <Route path="trips" element={<Trips />} />
         <Route path="trips/:id" element={<TripDetailPage />} />
         <Route path="transactions" element={<Transactions />} />
@@ -79,14 +81,17 @@ function OAuthRoute() {
   );
 }
 
+// A static host cannot rewrite deep links, so the phone-only build keeps the page in the URL hash.
+const Router = LOCAL ? HashRouter : BrowserRouter;
+
 export default function App() {
   return (
-    <BrowserRouter>
+    <Router>
       <Routes>
         <Route path="/oauth" element={<OAuthRoute />} />
         <Route path="/*" element={<Gate />} />
       </Routes>
       <ToastHost />
-    </BrowserRouter>
+    </Router>
   );
 }

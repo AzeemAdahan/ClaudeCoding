@@ -5,3 +5,6 @@ data
 *.log
 .DS_Store
 client/public/ocr
+client/dist-local
+local/test/.gen
+client/public/engine

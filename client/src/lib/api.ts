@@ -2,14 +2,39 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** True in the phone-only build, where the whole server runs inside the page and saves to this device. */
+export const LOCAL = import.meta.env.VITE_LOCAL === '1';
+
+let engine: Promise<{ request: (m: string, u: string, b?: unknown, h?: Record<string, string>) => Promise<{ status: number; headers: Record<string, string>; body: string }>; flush: () => Promise<void> }> | null = null;
+/** Loads the on-device server once (SQLite compiled to WebAssembly, stored in IndexedDB). */
+export const startEngine = () => (engine ??= import(/* @vite-ignore */ new URL('engine/engine.js', document.baseURI).href)
+  .then((m) => m.start(new URL('engine/sql-wasm.wasm', document.baseURI).href)));
+
+interface Raw { status: number; ok: boolean; text: string; headers: Record<string, string> }
+async function raw(method: string, path: string, body?: unknown): Promise<Raw> {
+  if (LOCAL) {
+    const r = await (await startEngine()).request(method, '/api' + path, body, { 'x-requested-with': 'ledger' });
+    return { status: r.status, ok: r.status < 400, text: r.body, headers: r.headers };
+  }
   const res = await fetch('/api' + path, {
     method,
     credentials: 'same-origin',
     headers: { 'x-requested-with': 'ledger', ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const text = await res.text();
+  return { status: res.status, ok: res.ok, text: await res.text(), headers: Object.fromEntries(res.headers) };
+}
+
+/** GET a file-like endpoint (CSV, calendar, backup) as text, in either mode. */
+export const getText = async (path: string) => {
+  const r = await raw('GET', path);
+  if (!r.ok) throw new ApiError(r.status, `Request failed (${r.status})`);
+  return { text: r.text, type: r.headers['content-type'] ?? 'text/plain' };
+};
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await raw(method, path, body);
+  const text = res.text;
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* not json */ }
   if (!res.ok) {

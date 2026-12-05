@@ -1,3 +1,4 @@
+import { downloadApi } from '../lib/files';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowDownToLine, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
@@ -57,7 +58,7 @@ export function Transactions() {
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allOnPage = data?.items.length ? data.items.every((t) => selected.has(t.id)) : false;
   const filtered = Boolean(dq || account || category || kind || review);
-  const exportUrl = '/api/transactions/export.csv' + qs({ ...filters, q: dq });
+  const exportPath = '/transactions/export.csv' + qs({ ...filters, q: dq });
 
   return (
     <div className="pb-24">
@@ -65,7 +66,7 @@ export function Transactions() {
         actions={<>
           <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan</Button>
           <Button size="sm" icon={<FileUp size={15} />} onClick={() => setImporting(true)}>Import CSV</Button>
-          <a href={exportUrl} download><Button size="sm" icon={<ArrowDownToLine size={15} />}>Export</Button></a>
+          <Button size="sm" icon={<ArrowDownToLine size={15} />} onClick={() => downloadApi(exportPath, 'ledger-transactions.csv')}>Export</Button>
           <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => openQuickAdd()}>Add</Button>
         </>} />
 

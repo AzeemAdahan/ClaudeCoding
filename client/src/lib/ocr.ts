@@ -1,5 +1,7 @@
 import type { Worker as TessWorker } from 'tesseract.js';
 
+// Absolute URLs, because the worker resolves relative paths against its own location.
+const BASE = new URL(import.meta.env.BASE_URL, document.baseURI).href;
 let worker: Promise<TessWorker> | null = null;
 let onProgress: ((p: number, label: string) => void) | null = null;
 
@@ -9,7 +11,7 @@ async function getWorker(): Promise<TessWorker> {
     worker = (async () => {
       const { createWorker } = await import('tesseract.js');
       return createWorker('eng', 1, {
-        workerPath: '/ocr/worker.min.js', corePath: '/ocr', langPath: '/ocr', workerBlobURL: false, gzip: true,
+        workerPath: BASE + 'ocr/worker.min.js', corePath: BASE + 'ocr', langPath: BASE + 'ocr', workerBlobURL: false, gzip: true,
         logger: (m: { status: string; progress: number }) => onProgress?.(m.progress, m.status),
       });
     })();

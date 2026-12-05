@@ -40,15 +40,32 @@ npm run build
 npm start          # everything on http://localhost:8787
 ```
 
-## On your iPhone
+## On your iPhone, no computer needed
 
-Ledger is a web app that installs to your home screen like a native one. No App Store, no Xcode.
+There are two ways to run Ledger. The phone only version is the easy one.
+
+**Phone only (free, no server).** The whole app runs inside Safari and saves to your iPhone. A GitHub Action publishes it to GitHub Pages, so you get a normal https link that is always on.
+
+1. One time, on github.com (works from your phone): open the repo, go to **Settings, then Pages**, and under Build and deployment set **Source** to **GitHub Actions**. Then open the **Actions** tab, pick **Publish the phone app**, and run it. When it finishes it shows your link, usually `https://<your-username>.github.io/<repo-name>/`.
+2. Open that link in Safari on your iPhone, tap Share, then **Add to Home Screen**.
+3. Open Ledger from the Home Screen. Pick a passcode and go.
+
+How it works: the real server code is bundled for the browser (`local/`), with SQLite compiled to WebAssembly and stored in the browser's IndexedDB. No request ever leaves your phone, and there is nothing to host except static files. Updates arrive on their own the next time you open the app online. Once installed it also works offline.
+
+Things worth knowing about this version:
+
+- **Your data lives on the phone.** Use Settings, then **Save to my iPhone**, now and then to put a backup in iCloud Drive. If you delete the app or clear Safari data, the backup is how you get everything back. Restore a backup from the same screen.
+- **The Home Screen app and Safari keep separate data** on iPhone. Pick one and stick with it. The Home Screen app is the better choice.
+- **No bank connection and no automatic Apple Pay capture**, because there is no server to receive it. Screenshot scanning works fully, and an optional Shortcut can open a capture link (details in Settings). That link files into Safari's copy of the data, not the Home Screen app's.
+- Your data cannot be shared between your phone and your laptop. If you want that, run the server version below.
+
+**Server version (your own machine).** Everything in the next sections.
 
 1. On your computer: `npm install`, `npm run build`, `npm start`.
 2. The terminal prints a line like `On your phone (same Wi-Fi): http://192.168.1.23:8787`.
 3. Open that address in Safari on your phone, tap **Explore with demo data**, then Share, then **Add to Home Screen**.
 
-That works over plain HTTP on your home network, which is fine for demo data. When you want real banks from your phone, host it somewhere with HTTPS (see Deploy), because Plaid Link needs it.
+That works over plain HTTP on your home network, which is fine for demo data. For use away from home, or if you ever turn on Plaid, host it somewhere with HTTPS (see Deploy).
 
 ## Capture from your iPhone
 
@@ -111,6 +128,7 @@ The Docker build runs the client build, which also copies the OCR files, so scan
 
 ```
 server/   Express 5 + node:sqlite. Plaid client, sync, recurring detection, analytics, REST API
+local/    Runs that same server code inside the browser (sql.js, a tiny Express stand in, IndexedDB) for the phone only build
 client/   React 19 + Vite + Tailwind v4 + Recharts + TanStack Query
 ```
 
@@ -118,6 +136,7 @@ Money is stored as integer cents. Positive is money in, negative is money out, a
 
 ```bash
 npm test           # API tests, including the manual first flows
+npm run test:local # the same flows again, on the in browser build
 npm run typecheck
 ```
 
