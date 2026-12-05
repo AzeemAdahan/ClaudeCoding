@@ -240,7 +240,7 @@ function CaptureCard() {
               <li>Shortcuts, then <b className="text-ink">Automation</b>, then New Automation, then <b className="text-ink">Transaction</b>.</li>
               <li>Pick your cards. Choose <b className="text-ink">Run Immediately</b> so it never asks.</li>
               <li>Add the action <b className="text-ink">Run Shortcut</b>, pick Log to Ledger, and pass <b className="text-ink">Shortcut Input</b>.</li>
-              <li>To send the merchant and amount separately, use the Transaction variables in the JSON body: <code className="text-ink">merchant</code>, <code className="text-ink">amount</code>, <code className="text-ink">card</code>.</li>
+              <li>Better: in the JSON body skip <code className="text-ink">text</code> and add three fields from the Transaction input. <code className="text-ink">merchant</code> gets the <b className="text-ink">Merchant</b>, <code className="text-ink">amount</code> gets the <b className="text-ink">Amount</b>, and <code className="text-ink">card</code> gets <b className="text-ink">Card or Pass</b>. Ledger matches the card name to your account, so name your cards the way Wallet does, like Amex Gold.</li>
             </ol>
           </section>
           <section>
@@ -250,6 +250,10 @@ function CaptureCard() {
               <li>Choose <b className="text-ink">Run Immediately</b>, then run Log to Ledger with the message as input.</li>
               <li>Ledger reads the amount, merchant and card digits out of the text on its own.</li>
             </ol>
+          </section>
+          <section>
+            <h3 className="font-semibold text-[15px] mb-2">Fastest fallback: a screenshot</h3>
+            <p className="text-muted">No automation needed. Screenshot any bank alert, then use Scan a screenshot in the plus menu, More, or Transactions. Ledger reads the card, amount and date on your device and files it. Do this once at the end of the day for everything you missed.</p>
           </section>
           <Callout tone="info">Captured items show up in your Plan under To review, already sorted by your rules. Fix a category and it drops off the list. Turn on Run Immediately and iOS may still show a small banner each time. That is Apple's rule, not Ledger's.</Callout>
           <section>

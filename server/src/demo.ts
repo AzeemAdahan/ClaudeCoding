@@ -196,5 +196,16 @@ export function seedDemoData(db: DB, userId: number) {
   // A couple of IOUs
   run(db, 'insert into ious (user_id, person, amount, note, date) values (?,?,?,?,?)', userId, 'Alex', cents(42.5), 'Dinner split', addDays(now, -6));
   run(db, 'insert into ious (user_id, person, amount, note, date) values (?,?,?,?,?)', userId, 'Sam', -cents(18), 'Concert ticket', addDays(now, -12));
+  // A trip with a budget and a couple of prepaid bookings
+  const trip = run(db, `insert into trips (user_id, name, destination, start_date, end_date, budget, travelers, icon, color, notes) values (?,?,?,?,?,?,?,?,?,?)`,
+    userId, 'Spain', 'Barcelona and Madrid', addDays(now, 38), addDays(now, 48), cents(5400), 2, 'plane', '#c4622d', 'Two weeks of tapas and trains');
+  for (const [c, v] of [['Flights', 1700], ['Lodging', 1600], ['Food', 1000], ['Transport', 450], ['Activities', 450], ['Shopping', 200]] as const) {
+    run(db, 'insert into trip_lines (trip_id, category, planned) values (?,?,?)', trip.id, c, cents(v));
+  }
+  for (const [name, amt, tc, ago] of [['Iberia Airlines', 1486.4, 'Flights', 20], ['Booking.com Barcelona', 612, 'Lodging', 14]] as const) {
+    run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, is_manual, trip_id, trip_cat) values (?,?,?,?,?,?,?,1,?,?)`,
+      userId, card, addDays(now, -ago), -cents(amt), name, name, cat['Travel'] ?? null, trip.id, tc);
+    run(db, 'update accounts set balance = balance - ? where id=?', cents(amt), card);
+  }
   void fmtDate;
 }

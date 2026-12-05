@@ -8,6 +8,9 @@ A personal finance app you run yourself. Plan your days and your money in one pl
 - **Passcode sign in.** First run asks for a name and a passcode (6+ characters). That is it. A short setup wizard then collects accounts, your paycheck, a starter budget and one goal.
 - **Quick add.** The big plus button logs an expense, income or transfer in a few taps. Merchants you have used before remember their category.
 - **Capture from your iPhone.** Apple Pay taps and bank texts can post to Ledger through a Shortcut, then wait in a review inbox. See below.
+- **Scan a screenshot.** Upload or paste a screenshot of a bank alert, a Wallet banner or a receipt. Text is read on your device, then Ledger picks the card, amount, merchant and date and files it for review. Several at once works too.
+- **Trips.** Budget a trip like Spain by category (flights, lodging, food and so on), see left to spend, per person and per day, and have expenses file themselves into the trip you are on.
+- **Named cards.** Add cards as Amex Gold, Amex Platinum, Chase Sapphire and so on, with the last four digits so captures land on the right one.
 - **Budgets by hand.** Monthly limits per category, optional rollover (unused money carries over, overspending comes off), a Fill from history button that suggests limits from your last three months, and a left to budget line against your income.
 - **Bills and subscriptions.** Found automatically from history or added by hand, with price change alerts, mark paid, and an .ics file that puts every bill on your calendar.
 - **Debt payoff.** Enter APR and minimums on cards and loans. Compare avalanche and snowball, add an extra payment, see the debt free date and the interest saved.
@@ -15,7 +18,7 @@ A personal finance app you run yourself. Plan your days and your money in one pl
 - **Insights.** Plain English notes: spending pace, big or doubled charges, categories near their limit, price hikes, goals behind schedule.
 - **Dashboards you build.** Twenty one widget types, drag to rearrange, resize, rename.
 - **Goals, IOUs, calculators, rules, reports.** Savings goals with contributions, a ledger of who owes whom, compound growth, loan, emergency fund and financial independence calculators.
-- **Look and feel.** Soft sage design, light and dark, five color themes, privacy mode that blurs every amount, phone first layout with a tab bar, command palette (Ctrl or Cmd K).
+- **Look and feel.** Soft sage design, light, dark or follow your phone, five color themes, privacy mode that blurs every amount, phone first layout with a tab bar, command palette (Ctrl or Cmd K).
 - **Your data stays yours.** Full JSON backup and restore, CSV import and export.
 - **Plaid, when you want it.** Still in the box, switched off by default. See below.
 
@@ -57,6 +60,10 @@ iOS does not let any app read another app's notifications, so Ledger cannot watc
 
 The endpoint is `POST /api/capture`. It accepts `text` (a whole alert, parsed for amount, merchant and card digits), or `amount`, `merchant`, `card`, `date` and `type` (`income` for deposits). It matches the card's last four digits to an account, falls back to the account you pick in Settings, ignores a duplicate sent twice within ten minutes, and can only ever add transactions flagged for review.
 
+### No automation? Use a screenshot
+
+Take a screenshot of the banner (or anything that shows a charge), then in Ledger tap the plus button, then **Scan a screenshot**. You can also paste an image with Ctrl or Cmd V. The reading happens in your browser with Tesseract, so the image never leaves your device. Only the extracted text goes to your server. If the text looks wrong you can edit it and retry. The OCR files (about 15 MB) are copied from `node_modules` by `client/scripts/copy-ocr.mjs` at build time and cached by the browser after the first scan.
+
 **You need Ledger reachable from your phone.** On your home Wi-Fi that works over plain HTTP. Away from home it needs to be hosted on the internet over HTTPS (see Deploy).
 
 ## Turn on real banks with Plaid
@@ -85,14 +92,20 @@ By default `ALLOW_SIGNUPS=false`, which means the first person to link a bank ow
 
 ## Deploy
 
-To use Ledger away from home (and for iPhone capture) it needs to live on a server with HTTPS. Any host that runs a Docker container and keeps a small persistent disk works, for example Fly.io or Render. Mount the volume at `/data`, set `TRUST_PROXY=true`, and keep `APP_SECRET` set to a long random string. Take a full backup from Settings before you move, and restore it on the new server.
+To use Ledger away from home (and for iPhone capture) it needs to live somewhere with HTTPS. Here is the honest picture on free options, because the database is a SQLite file and needs a disk that survives restarts.
+
+- **Your own computer with Cloudflare Tunnel.** Free, no card, your data stays home. Run `npm run build && npm start`, then `cloudflared tunnel --url http://localhost:8787` for a quick public HTTPS address (a named tunnel gives you a fixed one). It only works while the computer is on and awake.
+- **Fly.io.** `fly.toml` is included, with a 1 GB volume at `/data`. It has a small free allowance but usually asks for a card, so check current pricing before you commit.
+- **Render and similar.** The free web tier has no persistent disk and sleeps, so your data would vanish on restart. Use a paid disk or pick another host.
+
+Whatever you pick: mount a volume at `/data`, set `TRUST_PROXY=true`, and set `APP_SECRET` to a long random string. Take a full backup from Settings before you move and restore it on the new server.
 
 ```bash
 docker build -t ledger .
 docker run -p 8787:8787 -v ledger-data:/data --env-file .env ledger
 ```
 
-Keep `/data` on a persistent volume. It holds the SQLite database and the generated secret.
+The Docker build runs the client build, which also copies the OCR files, so scanning works in the container.
 
 ## Layout
 
@@ -112,5 +125,6 @@ npm run typecheck
 
 - iPhone capture needs a Shortcut you build once. Apple does not allow shipping a signed one, and the Apple Pay trigger only covers cards in Wallet.
 - The Plaid integration is tested against a fake client. It has not been run against live Plaid in the environment this was built in, so try sandbox first.
+- Screenshot reading is OCR. Clear, high contrast banners read well. Blurry or busy ones may need a quick text fix, which the scanner lets you do.
 - Recurring detection is heuristic. It is good, not perfect, which is why you can edit, pause and dismiss anything it finds.
 - Net worth history before you linked is reconstructed from transactions for cash accounts. Investment and loan history only starts at your first sync.

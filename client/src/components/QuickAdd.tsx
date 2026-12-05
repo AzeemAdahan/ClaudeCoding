@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
-import { closeQuickAdd, useUi } from '../lib/store';
+import { closeQuickAdd, openScan, useUi } from '../lib/store';
 import { addDaysISO, currencySymbol, todayISO, toCents } from '../lib/format';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
-import type { TxList } from '../lib/types';
+import type { TxList, Trip } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { AccountSelect, CategoryPicker } from './shared';
 import { Button, cx, Field, Input, Modal, Segmented } from './ui';
@@ -29,6 +29,11 @@ export function QuickAdd() {
   const [date, setDate] = useState(todayISO());
   const [notes, setNotes] = useState('');
   const [picker, setPicker] = useState(false);
+  const [tripId, setTripId] = useState<number | ''>('');
+  const trips = useApi<{ trips: Trip[] }>('/trips', {}, open);
+  const tripList = (trips.data?.trips ?? []).filter((t) => t.status !== 'past' || (t.end_date >= addDaysISO(todayISO(), -14)));
+  // Default to the trip you are on right now
+  useEffect(() => { if (open) setTripId(quickAdd?.tripId ?? trips.data?.trips.find((t) => t.start_date <= todayISO() && t.end_date >= todayISO())?.id ?? ''); }, [open, trips.data]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,7 +67,7 @@ export function QuickAdd() {
 
   const save = useAction(async (again: boolean) => {
     if (kind === 'transfer') await api.post('/transactions/transfer', { from_account_id: account, to_account_id: to, amount: cents, date, note: notes || undefined });
-    else await api.post('/transactions', { account_id: account, date, amount: kind === 'income' ? cents : -cents, name: name.trim() || (cats?.find((c) => c.id === cat)?.name ?? (kind === 'income' ? 'Income' : 'Expense')), category_id: cat, notes: notes || undefined });
+    else await api.post('/transactions', { account_id: account, date, amount: kind === 'income' ? cents : -cents, name: name.trim() || (cats?.find((c) => c.id === cat)?.name ?? (kind === 'income' ? 'Income' : 'Expense')), category_id: cat, notes: notes || undefined, trip_id: tripId === '' ? undefined : tripId });
     localStorage.setItem('ledger-last-account', String(account));
     return again;
   }, {
@@ -76,6 +81,7 @@ export function QuickAdd() {
 
   return (
     <Modal open={open} onClose={closeQuickAdd} title="New transaction" size="sm">
+      <button type="button" onClick={openScan} className="press w-full mb-4 flex items-center gap-3 rounded-2xl bg-brand-soft px-4 py-3 text-left"><span className="size-9 rounded-full bg-surface grid place-items-center text-brand"><ScanText size={17} /></span><span className="flex-1"><span className="block text-sm font-semibold">Scan a screenshot</span><span className="block text-xs text-muted">Bank alert, Wallet banner or receipt</span></span><ArrowRight size={16} className="text-subtle" /></button>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-4">
         <Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfer' }]} />
         <div className="text-center py-1">
@@ -128,6 +134,10 @@ export function QuickAdd() {
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value || todayISO())} className="h-8 w-auto text-[13px] rounded-full" aria-label="Date" />
           </div>
         </div>
+
+        {kind === 'expense' && tripList.length > 0 && (
+          <Field label="Trip"><select value={tripId} onChange={(e) => setTripId(e.target.value ? Number(e.target.value) : '')} className="w-full h-11 rounded-2xl border border-line bg-surface px-3.5 text-sm"><option value="">Not on a trip</option>{tripList.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+        )}
 
         <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Add a note (optional)" maxLength={200} />
 

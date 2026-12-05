@@ -213,6 +213,27 @@ create table if not exists ious (
   settled integer not null default 0,
   created_at text not null default (datetime('now'))
 );
+create table if not exists trips (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  name text not null,
+  destination text not null default '',
+  start_date text not null,
+  end_date text not null,
+  budget integer not null default 0,
+  travelers integer not null default 1,
+  icon text not null default 'plane',
+  color text not null default '#2a6fdb',
+  notes text not null default '',
+  created_at text not null default (datetime('now'))
+);
+create table if not exists trip_lines (
+  id integer primary key autoincrement,
+  trip_id integer not null references trips(id) on delete cascade,
+  category text not null,
+  planned integer not null default 0,
+  unique (trip_id, category)
+);
 create table if not exists widgets (
   id integer primary key autoincrement,
   dashboard_id integer not null references dashboards(id) on delete cascade,
@@ -242,5 +263,7 @@ export function openDb(path: string): DB {
   ensureColumn(db, 'accounts', 'apr', 'real not null default 0');
   ensureColumn(db, 'accounts', 'min_payment', 'integer not null default 0');
   ensureColumn(db, 'budgets', 'rollover', 'integer not null default 0');
+  ensureColumn(db, 'transactions', 'trip_id', 'integer');
+  ensureColumn(db, 'transactions', 'trip_cat', 'text');
   return db;
 }

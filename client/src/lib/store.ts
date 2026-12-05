@@ -59,12 +59,14 @@ export function setPrivate(on: boolean) {
 export const usePrivate = () => useSyncExternalStore((cb) => (privSubs.add(cb), () => privSubs.delete(cb)), getPrivate);
 
 // ---- global overlays (quick add, command palette) ----
-interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer' }; palette: boolean }
-let ui: UiState = { quickAdd: null, palette: false };
+interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number }; palette: boolean; scan: boolean }
+let ui: UiState = { quickAdd: null, palette: false, scan: false };
 const uiSubs = new Set<() => void>();
 const setUi = (patch: Partial<UiState>) => { ui = { ...ui, ...patch }; uiSubs.forEach((f) => f()); };
-export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer') => setUi({ quickAdd: { kind } });
+export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer', tripId?: number) => setUi({ quickAdd: { kind, tripId } });
 export const closeQuickAdd = () => setUi({ quickAdd: null });
+export const openScan = () => setUi({ scan: true, quickAdd: null });
+export const closeScan = () => setUi({ scan: false });
 export const openPalette = () => setUi({ palette: true });
 export const closePalette = () => setUi({ palette: false });
 export const useUi = () => useSyncExternalStore((cb) => (uiSubs.add(cb), () => uiSubs.delete(cb)), () => ui);

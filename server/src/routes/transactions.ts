@@ -5,6 +5,8 @@ import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
 import { HttpError, id, parse } from '../util.js';
 import { KIND } from '../sql.js';
+import { guessTripCat } from '../trips.js';
+import { captureTransaction } from './capture.js';
 import { cleanMerchant, loadRules, matchRule } from '../categories.js';
 import type { Ctx } from '../sync.js';
 
@@ -41,7 +43,7 @@ function buildWhere(req: Request) {
   return { where: where.join(' and '), params, f };
 }
 
-const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review,
+const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review, t.trip_id, t.trip_cat,
   c.name category_name, c.color category_color, c.icon category_icon, ${KIND} kind, a.name account_name, a.mask account_mask`;
 
 const csvCell = (v: unknown) => {
@@ -87,17 +89,29 @@ export function transactionsRouter({ db }: Ctx) {
       account_id: z.number().int(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), amount: z.number().int().refine((n) => n !== 0, 'Amount cannot be zero'),
       name: z.string().trim().min(1).max(120), merchant: z.string().trim().max(80).optional(),
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
+      trip_id: z.number().int().nullable().optional(), trip_cat: z.string().max(30).nullable().optional(),
     }), req.body);
     if (!get(db, 'select 1 x from accounts where id=? and user_id=?', b.account_id, userId)) throw new HttpError(400, 'Unknown account');
     const merchant = b.merchant || cleanMerchant(b.name);
     let catId = b.category_id ?? null;
     if (b.category_id === undefined) catId = matchRule(loadRules(db, userId), { name: b.name, merchant })?.category_id ?? null;
-    const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, category_locked, notes, tags, is_manual) values (?,?,?,?,?,?,?,?,?,?,1)`,
-      userId, b.account_id, b.date, b.amount, b.name, merchant, catId, b.category_id != null ? 1 : 0, b.notes ?? '', b.tags ?? '');
+    const tripId = b.trip_id && get(db, 'select 1 x from trips where id=? and user_id=?', b.trip_id, userId) ? b.trip_id : null;
+    const catName = catId ? get<{ name: string }>(db, 'select name from categories where id=?', catId)?.name : null;
+    const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, category_locked, notes, tags, is_manual, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+      userId, b.account_id, b.date, b.amount, b.name, merchant, catId, b.category_id != null ? 1 : 0, b.notes ?? '', b.tags ?? '', tripId, tripId ? b.trip_cat ?? guessTripCat(catName) : null);
     // Manual accounts track balance from their transactions.
     const acct = get<any>(db, 'select item_id from accounts where id=?', b.account_id);
     if (acct.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount, b.account_id);
     res.status(201).json(get(db, `select ${SELECT} from ${FROM} where t.id=?`, row.id));
+  });
+
+  /** Add a transaction from the text of a screenshot (read on the device) or a pasted alert. Lands in the review inbox. */
+  r.post('/capture', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({ text: z.string().min(3).max(4000), taken_at: z.string().max(40).optional(), card: z.string().max(60).optional(), merchant: z.string().max(80).optional(), amount: z.union([z.number(), z.string()]).optional(), date: z.string().max(40).optional() }), req.body);
+    const u = get<any>(db, 'select id, capture_account_id from users where id=?', userId);
+    const out = captureTransaction(db, u, b as Record<string, unknown>, 'screenshot');
+    res.status(out.duplicate ? 200 : 201).json(out);
   });
 
   /** Move money between two accounts. Recorded as a pair of transfer transactions so it never counts as spending or income. */
@@ -150,6 +164,7 @@ export function transactionsRouter({ db }: Ctx) {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), amount: z.number().int().optional(),
       name: z.string().trim().min(1).max(120).optional(), merchant: z.string().trim().min(1).max(80).optional(),
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
+      trip_id: z.number().int().nullable().optional(), trip_cat: z.string().max(30).nullable().optional(),
       excluded: z.boolean().optional(), needs_review: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
     }), req.body);
     if (!t.is_manual && (b.amount !== undefined || b.date !== undefined)) throw new HttpError(400, 'Amount and date of bank transactions are managed by your bank');
@@ -161,6 +176,11 @@ export function transactionsRouter({ db }: Ctx) {
         catChanged ? b.category_id : t.category_id, catChanged || merchChanged ? 1 : t.category_locked,
         b.notes ?? t.notes, b.tags ?? t.tags, b.excluded === undefined ? t.excluded : b.excluded,
         b.needs_review === undefined ? (catChanged ? 0 : t.needs_review) : b.needs_review, tid);
+      if (b.trip_id !== undefined) {
+        const ok = b.trip_id === null || get(db, 'select 1 x from trips where id=? and user_id=?', b.trip_id, userId);
+        if (!ok) throw new HttpError(400, 'Unknown trip');
+        run(db, 'update transactions set trip_id=?, trip_cat=? where id=?', b.trip_id, b.trip_id === null ? null : b.trip_cat ?? t.trip_cat ?? 'Other', tid);
+      } else if (b.trip_cat !== undefined && t.trip_id) run(db, 'update transactions set trip_cat=? where id=?', b.trip_cat, tid);
       if (t.is_manual && b.amount !== undefined && b.amount !== t.amount) {
         const a = get<any>(db, 'select item_id from accounts where id=?', t.account_id);
         if (a.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount - t.amount, t.account_id);

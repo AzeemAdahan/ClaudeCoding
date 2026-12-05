@@ -11,6 +11,7 @@ import { usePlaid } from '../components/plaid';
 import { Badge, Button, Callout, Card, Checkbox, ConfirmModal, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, RangeSelect, SectionTitle, Select, Skeleton, Switch, cx } from '../components/ui';
 import { NetWorthWidget } from '../widgets/widgets';
 import { RANGES } from '../lib/format';
+import { ISSUERS, cardName, issuerFor } from '../lib/cards';
 
 const TYPES: { value: AccountType; label: string; icon: typeof Wallet; group: string }[] = [
   { value: 'checking', label: 'Checking', icon: Landmark, group: 'Cash' }, { value: 'savings', label: 'Savings', icon: PiggyBank, group: 'Cash' }, { value: 'cash', label: 'Cash', icon: Banknote, group: 'Cash' },
@@ -101,7 +102,7 @@ export function Accounts() {
                     const M = meta(a.type);
                     return (
                       <div key={a.id} className={cx('flex items-center gap-3.5 px-4 py-3.5', a.is_hidden && 'opacity-55')}>
-                        <span className="size-10 rounded-xl bg-surface-2 text-muted grid place-items-center shrink-0"><M.icon size={19} /></span>
+                        {(() => { const iss = a.type === 'credit' ? issuerFor(a) : undefined; return iss ? <span className="h-9 w-[52px] rounded-lg grid place-items-center text-white shrink-0 shadow-sm" style={{ background: `linear-gradient(135deg, ${iss.color}, color-mix(in srgb, ${iss.color} 55%, #000))` }}><CreditCard size={17} /></span> : <span className="size-10 rounded-xl bg-surface-2 text-muted grid place-items-center shrink-0"><M.icon size={19} /></span>; })()}
                         <div className="min-w-0 flex-1">
                           <p className="font-medium text-sm truncate">{a.name}{a.mask && <span className="text-subtle font-normal"> ··{a.mask}</span>}</p>
                           <p className="text-xs text-muted truncate">{a.institution || 'Manual'}{a.is_manual ? ' · manual' : ''}{a.is_hidden ? ' · hidden' : !a.in_networth ? ' · not in net worth' : ''}</p>
@@ -154,29 +155,52 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
   const [inNet, setInNet] = useState(true);
   const [apr, setApr] = useState('');
   const [minPay, setMinPay] = useState('');
+  const [mask, setMask] = useState('');
+  const [issuer, setIssuer] = useState('');
   useEffect(() => {
     if (!target) return;
-    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); }
-    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); }
+    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); setMask(''); setIssuer(''); }
+    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); setMask(acct.mask ?? ''); setIssuer(''); }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
   const debt = type === 'credit' || type === 'loan';
   const save = useAction(() => {
     const debtBits = { apr: Number(apr) || 0, min_payment: Math.abs(toCents(minPay || '0')) };
     const cents = Math.abs(toCents(balance || '0')) * (debt ? -1 : Math.sign(toCents(balance || '0')) || 1);
-    return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0'), ...(debt ? debtBits : {}) })
-      : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, ...(debt ? debtBits : {}), ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
+    return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0'), mask: mask || undefined, ...(debt ? debtBits : {}) })
+      : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, mask: linked ? undefined : mask || null, ...(debt ? debtBits : {}), ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
   }, { success: 'Saved', onSuccess: onClose });
   return (
     <Modal open={Boolean(target)} onClose={onClose} title={isNew ? 'Add manual account' : 'Edit account'} description={isNew ? 'Checking, cards, cash, property, crypto, a loan from a friend. Anything you want to track.' : undefined}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{isNew ? 'Add account' : 'Save'}</Button></>}>
       <div className="space-y-4">
-        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Emergency cash" maxLength={80} autoFocus /></Field>
+        {type === 'credit' && !linked && (
+          <div>
+            <p className="text-[13px] font-medium mb-1.5">Pick a card</p>
+            <div className="flex flex-wrap gap-1.5">
+              {ISSUERS.map((i) => (
+                <button type="button" key={i.key} onClick={() => { setIssuer(i.key); if (i.key === 'other') { setInstitution(''); } else { setInstitution(i.full); if (i.key === 'apple') setName('Apple Card'); } }}
+                  className={cx('press h-8 rounded-full px-3 text-[13px] font-medium border', issuer === i.key ? 'text-white border-transparent' : 'bg-surface border-line hover:bg-surface-2')} style={issuer === i.key ? { background: i.color } : undefined}>{i.key === 'other' ? 'Other' : i.short}</button>
+              ))}
+            </div>
+            {issuer && issuer !== 'other' && issuer !== 'apple' && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {ISSUERS.find((i) => i.key === issuer)!.cards.map((c) => {
+                  const iss = ISSUERS.find((i) => i.key === issuer)!, label = cardName(iss, c);
+                  return <button type="button" key={c} onClick={() => setName(label)} className={cx('press h-8 rounded-full px-3 text-[13px] border', name === label ? 'bg-pill text-on-pill border-transparent' : 'bg-surface-2 border-transparent text-ink')}>{c}</button>;
+                })}
+              </div>
+            )}
+            <p className="text-xs text-muted mt-2">Or type your own name below. Ledger uses the name and the last four digits to match captured purchases to the right card.</p>
+          </div>
+        )}
+        <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'credit' ? 'e.g. Amex Gold' : 'e.g. Emergency cash'} maxLength={80} autoFocus={type !== 'credit'} /></Field>
         {!linked && (
           <>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value as AccountType)}>{TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</Select></Field>
               <Field label="Institution"><Input value={institution} onChange={(e) => setInstitution(e.target.value)} placeholder="Optional" maxLength={80} /></Field>
             </div>
+            {(type === 'credit' || type === 'checking' || type === 'savings') && <Field label="Last 4 digits (optional)" hint="Helps match Apple Pay and bank alerts to this account."><Input inputMode="numeric" maxLength={4} value={mask} onChange={(e) => setMask(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="1005" /></Field>}
             <Field label={debt ? 'Amount owed' : 'Current balance'} hint={debt ? 'Enter what you owe as a positive number.' : 'Manual accounts update as you add transactions.'}><MoneyInput value={balance} onChange={setBalance} placeholder="0.00" /></Field>
           </>
         )}

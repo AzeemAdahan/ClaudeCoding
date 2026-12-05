@@ -6,6 +6,7 @@ import { addDaysISO, setCurrency, todayISO, toCents } from '../lib/format';
 import { toast } from '../lib/store';
 import { useSession } from '../lib/hooks';
 import { Logo } from './Layout';
+import { ISSUERS, cardName } from '../lib/cards';
 import { Button, Field, Input, MoneyInput, Select } from './ui';
 
 type AType = 'checking' | 'savings' | 'credit' | 'cash' | 'investment' | 'loan';
@@ -91,7 +92,7 @@ export function Onboarding() {
                   {accts.map((a, i) => (
                     <div key={i} className="rounded-2xl border border-line p-3 space-y-2.5">
                       <div className="grid grid-cols-[1fr_auto] gap-2">
-                        <Input value={a.name} onChange={(e) => setA(i, { name: e.target.value })} placeholder="Account name" maxLength={60} aria-label="Account name" />
+                        <Input list="ob-cards" value={a.name} onChange={(e) => setA(i, { name: e.target.value })} placeholder={a.type === 'credit' ? 'Card name, like Amex Gold' : 'Account name'} maxLength={60} aria-label="Account name" />
                         {accts.length > 1 && <button onClick={() => setAccts((l) => l.filter((_, k) => k !== i))} className="size-11 grid place-items-center rounded-2xl text-subtle hover:text-neg hover:bg-neg-soft" aria-label="Remove account"><Trash2 size={16} /></button>}
                       </div>
                       <div className="grid grid-cols-2 gap-2">
@@ -106,6 +107,7 @@ export function Onboarding() {
                       )}
                     </div>
                   ))}
+                  <datalist id="ob-cards">{ISSUERS.flatMap((i) => i.cards.map((c) => cardName(i, c))).map((n) => <option key={n} value={n} />)}</datalist>
                   {accts.length < 8 && <Button size="sm" icon={<Plus size={15} />} onClick={() => setAccts((l) => [...l, { name: '', type: 'savings', balance: '', apr: '', min: '' }])}>Add another account</Button>}
                 </div>
               </>

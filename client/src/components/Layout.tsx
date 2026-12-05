@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Landmark, LayoutGrid, LineChart, LogOut, Monitor, Moon, MoreHorizontal, PiggyBank, Plus, Repeat, Search, Settings, Sun, Tags, Target, TrendingDown, Users, X } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Landmark, LayoutGrid, LineChart, LogOut, Monitor, Moon, MoreHorizontal, PiggyBank, Plus, Repeat, Search, Settings, Sun, Tags, Target, TrendingDown, Users, X, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
-import { applyTheme, openPalette, openQuickAdd, setPrivate, useTheme, usePrivate } from '../lib/store';
+import { applyTheme, openPalette, openQuickAdd, openScan, setPrivate, useTheme, usePrivate, type Theme } from '../lib/store';
 import { useSession } from '../lib/hooks';
 import { cx, IconButton } from './ui';
 import { NAV } from './nav';
 import { QuickAdd } from './QuickAdd';
+import { ScanSheet } from './ScanSheet';
 import { CommandPalette } from './CommandPalette';
 
 export { NAV };
@@ -23,6 +24,19 @@ function ThemeToggle() {
   const next = t === 'light' ? 'dark' : t === 'dark' ? 'system' : 'light';
   const Ico = t === 'light' ? Sun : t === 'dark' ? Moon : Monitor;
   return <IconButton label={`Theme: ${t}. Switch to ${next}`} onClick={() => applyTheme(next)}><Ico size={18} /></IconButton>;
+}
+
+/** Light, dark or follow the phone. */
+function ThemePicker() {
+  const t = useTheme();
+  const opts: [Theme, typeof Sun, string][] = [['light', Sun, 'Light'], ['dark', Moon, 'Dark'], ['system', Monitor, 'Auto']];
+  return (
+    <div className="rounded-2xl bg-surface-2 p-1 flex" role="radiogroup" aria-label="Appearance">
+      {opts.map(([v, I, l]) => (
+        <button key={v} role="radio" aria-checked={t === v} aria-label={l} onClick={() => applyTheme(v)} className={cx('flex-1 rounded-xl grid place-items-center gap-0.5 py-1.5 text-[10.5px] font-medium', t === v ? 'bg-surface shadow-card text-brand' : 'text-muted')}><I size={16} />{l}</button>
+      ))}
+    </div>
+  );
 }
 
 function PrivacyToggle() {
@@ -99,6 +113,10 @@ function MoreSheet({ onClose }: { onClose: () => void }) {
           <IconButton label="Close" onClick={onClose}><X size={18} /></IconButton>
         </div>
         <div className="px-4 pb-4">
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button onClick={() => { onClose(); openScan(); }} className="press rounded-2xl bg-brand-soft p-3 flex items-center gap-3 text-left text-[13px] font-semibold"><span className="size-9 rounded-xl bg-surface grid place-items-center text-brand"><ScanText size={17} /></span>Scan a screenshot</button>
+            <ThemePicker />
+          </div>
           {NAV.map((g) => (
             <div key={g.group} className="mt-3">
               <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle">{g.group}</p>
@@ -174,6 +192,7 @@ export function Shell() {
       <BottomBar onMore={() => setMore(true)} />
       {more && <MoreSheet onClose={() => setMore(false)} />}
       <QuickAdd />
+      <ScanSheet />
       <CommandPalette />
     </div>
   );

@@ -16,7 +16,7 @@ export interface Category { id: number; name: string; kind: Kind; color: string;
 export interface Tx {
   id: number; account_id: number; date: string; amount: number; name: string; merchant: string; category_id: number | null; notes: string; tags: string;
   pending: number; is_manual: number; excluded: number; category_locked: number; category_name: string | null; category_color: string | null; category_icon: string | null;
-  kind: Kind; account_name: string; account_mask: string | null; needs_review: number;
+  kind: Kind; account_name: string; account_mask: string | null; needs_review: number; trip_id: number | null; trip_cat: string | null;
 }
 export interface TxList { items: Tx[]; total: number; income: number; spending: number }
 export interface Rule { id: number; field: 'merchant' | 'name'; op: 'contains' | 'equals' | 'starts'; pattern: string; category_id: number | null; rename_to: string | null; category_name?: string; category_color?: string }
@@ -64,4 +64,9 @@ export interface PlanData {
 export interface PlanItem { id: number; title: string; note: string; icon: string; period: 'daily' | 'weekly' | 'monthly' | 'once'; day: number | null; due_date: string | null; time_of_day: string; goal_id: number | null; amount: number | null }
 export interface Insight { id: string; tone: 'good' | 'warn' | 'bad' | 'info'; icon: string; title: string; body: string; to?: string }
 export interface ForecastData { start: number; per_day: number; points: { date: string; balance: number; events: { name: string; amount: number }[] }[]; low: { date: string; balance: number } | null; end: number; has_cash: boolean }
+export interface Trip { id: number; name: string; destination: string; start_date: string; end_date: string; budget: number; travelers: number; icon: string; color: string; notes: string; spent: number; status: 'upcoming' | 'active' | 'past'; days: number; count: number }
+export interface TripDetail {
+  trip: Trip; lines: { category: string; planned: number; spent: number }[]; spent: number; budget: number; remaining: number; per_person: number; per_day_budget: number; per_day_actual: number; days_done: number;
+  series: { date: string; v: number }[]; transactions: { id: number; date: string; amount: number; merchant: string; trip_cat: string | null; category_name: string | null; account_name: string }[];
+}
 export interface Iou { id: number; person: string; amount: number; note: string; date: string; settled: number }

@@ -24,6 +24,7 @@ import { debtsRouter } from './routes/debts.js';
 import { iousRouter } from './routes/ious.js';
 import { onboardingRouter } from './routes/onboarding.js';
 import { captureRouter } from './routes/capture.js';
+import { tripsRouter } from './routes/trips.js';
 
 export function createApp(db: DB, config: Config, plaid: PlaidClient = createPlaidClient(config.plaid)) {
   const ctx: Ctx = { db, config, plaid };
@@ -37,8 +38,8 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
     res.setHeader('Referrer-Policy', 'same-origin');
     if (config.isProd) {
       res.setHeader('Content-Security-Policy',
-        "default-src 'self'; script-src 'self' https://cdn.plaid.com; frame-src https://cdn.plaid.com; connect-src 'self' https://*.plaid.com; " +
-        "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; base-uri 'self'; form-action 'self'");
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.plaid.com; worker-src 'self'; frame-src https://cdn.plaid.com; connect-src 'self' https://*.plaid.com; " +
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; base-uri 'self'; form-action 'self'");
     }
     next();
   });
@@ -70,6 +71,7 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
   authed.use('/plan', planRouter(ctx));
   authed.use('/debts', debtsRouter(ctx));
   authed.use('/ious', iousRouter(ctx));
+  authed.use('/trips', tripsRouter(ctx));
   authed.use('/setup', onboardingRouter(ctx));
   api.use(authed);
   api.use((_req, _res, next) => next(new HttpError(404, 'Not found')));

@@ -22,6 +22,7 @@ import { Debts } from './pages/Debts';
 import { Forecast } from './pages/Forecast';
 import { People } from './pages/People';
 import { Tools } from './pages/Tools';
+import { Trips, TripDetailPage } from './pages/Trips';
 import { Onboarding } from './components/Onboarding';
 
 function Gate() {
@@ -47,6 +48,8 @@ function Gate() {
         <Route path="forecast" element={<Forecast />} />
         <Route path="people" element={<People />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="trips" element={<Trips />} />
+        <Route path="trips/:id" element={<TripDetailPage />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="budgets" element={<Budgets />} />

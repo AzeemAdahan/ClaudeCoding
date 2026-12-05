@@ -67,12 +67,14 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
       accounts: all(db, 'select id, name, institution, type, subtype, mask, balance, is_hidden, in_networth, apr, min_payment from accounts where user_id=?', userId),
       account_snapshots: all(db, 'select s.account_id, s.date, s.balance from account_snapshots s join accounts a on a.id=s.account_id where a.user_id=?', userId),
       categories: t('categories'),
-      transactions: all(db, 'select id, account_id, date, amount, name, merchant, category_id, notes, tags, pending, excluded, needs_review from transactions where user_id=? order by date', userId),
+      transactions: all(db, 'select id, account_id, date, amount, name, merchant, category_id, notes, tags, pending, excluded, needs_review, trip_id, trip_cat from transactions where user_id=? order by date', userId),
       rules: t('rules'), budgets: t('budgets'), recurring: t('recurring'), goals: t('goals'),
       goal_entries: all(db, 'select e.goal_id, e.date, e.amount, e.note from goal_entries e join goals g on g.id=e.goal_id where g.user_id=?', userId),
       plan_items: t('plan_items'),
       plan_checks: all(db, 'select c.item_id, c.period_key from plan_checks c join plan_items i on i.id=c.item_id where i.user_id=?', userId),
       ious: t('ious'),
+      trips: t('trips'),
+      trip_lines: all(db, 'select l.trip_id, l.category, l.planned from trip_lines l join trips t on t.id=l.trip_id where t.user_id=?', userId),
       dashboards: all<any>(db, 'select * from dashboards where user_id=? order by sort, id', userId).map((d) => ({
         ...d, widgets: all<any>(db, 'select type, title, span, config, sort from widgets where dashboard_id=? order by sort, id', d.id).map((w) => ({ ...w, config: JSON.parse(w.config || '{}') })),
       })),
@@ -95,8 +97,11 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
     const t = (v: unknown, dflt = '') => (typeof v === 'string' ? v : dflt);
     const counts = { accounts: 0, transactions: 0 };
     tx(db, () => {
-      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious']) run(db, `delete from ${tbl} where user_id=?`, userId);
+      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips']) run(db, `delete from ${tbl} where user_id=?`, userId);
       run(db, 'delete from accounts where user_id=? and item_id is null', userId);
+      const trip = new Map<number, number>();
+      for (const x of arr('trips')) trip.set(x.id, run(db, 'insert into trips (user_id, name, destination, start_date, end_date, budget, travelers, icon, color, notes) values (?,?,?,?,?,?,?,?,?,?)', userId, t(x.name, 'Trip'), t(x.destination), t(x.start_date), t(x.end_date), n(x.budget), Math.max(1, n(x.travelers, 1)), t(x.icon, 'plane'), t(x.color, '#2a6fdb'), t(x.notes)).id);
+      for (const l of arr('trip_lines')) if (trip.has(l.trip_id)) run(db, 'insert or replace into trip_lines (trip_id, category, planned) values (?,?,?)', trip.get(l.trip_id), t(l.category), n(l.planned));
       const cat = new Map<number, number>(), acct = new Map<number, number>(), goal = new Map<number, number>(), item = new Map<number, number>();
       for (const c of arr('categories')) cat.set(c.id, run(db, 'insert into categories (user_id, name, kind, color, icon, sort) values (?,?,?,?,?,?)', userId, t(c.name, 'Category'), ['income', 'expense', 'transfer'].includes(c.kind) ? c.kind : 'expense', t(c.color, '#8b95a7'), t(c.icon, 'tag'), n(c.sort)).id);
       for (const a of arr('accounts')) {
@@ -107,8 +112,8 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
       for (const s of arr('account_snapshots')) if (acct.has(s.account_id)) run(db, 'insert or replace into account_snapshots (account_id, date, balance) values (?,?,?)', acct.get(s.account_id), t(s.date), n(s.balance));
       for (const x of arr('transactions')) {
         if (!acct.has(x.account_id)) continue;
-        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, tags, pending, excluded, needs_review, is_manual) values (?,?,?,?,?,?,?,?,?,?,?,?,1)`,
-          userId, acct.get(x.account_id), t(x.date), n(x.amount), t(x.name, 'Transaction'), t(x.merchant, t(x.name, 'Transaction')), cat.get(x.category_id) ?? null, t(x.notes), t(x.tags), n(x.pending), n(x.excluded), n(x.needs_review));
+        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, tags, pending, excluded, needs_review, trip_id, trip_cat, is_manual) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)`,
+          userId, acct.get(x.account_id), t(x.date), n(x.amount), t(x.name, 'Transaction'), t(x.merchant, t(x.name, 'Transaction')), cat.get(x.category_id) ?? null, t(x.notes), t(x.tags), n(x.pending), n(x.excluded), n(x.needs_review), trip.get(x.trip_id) ?? null, x.trip_cat ?? null);
         counts.transactions++;
       }
       for (const x of arr('rules')) run(db, 'insert into rules (user_id, field, op, pattern, category_id, rename_to, sort) values (?,?,?,?,?,?,?)', userId, x.field === 'name' ? 'name' : 'merchant', ['contains', 'equals', 'starts'].includes(x.op) ? x.op : 'contains', t(x.pattern), cat.get(x.category_id) ?? null, x.rename_to ?? null, n(x.sort));
@@ -134,7 +139,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
     const userId = uid(req);
     parse(z.object({ confirm: z.literal('RESET') }), req.body);
     tx(db, () => {
-      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious']) run(db, `delete from ${tbl} where user_id=?`, userId);
+      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips']) run(db, `delete from ${tbl} where user_id=?`, userId);
       run(db, 'delete from accounts where user_id=? and item_id is null', userId);
       run(db, 'update plaid_items set cursor=null where user_id=?', userId);
       seedCategories(db, userId);

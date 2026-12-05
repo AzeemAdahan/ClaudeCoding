@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, CornerDownLeft, EyeOff, Inbox, Moon, Plus, Search, Settings, Target } from 'lucide-react';
-import { applyTheme, closePalette, getPrivate, getTheme, openQuickAdd, setPrivate, useUi } from '../lib/store';
+import { ArrowLeftRight, CornerDownLeft, ScanText, EyeOff, Inbox, Moon, Plus, Search, Settings, Target } from 'lucide-react';
+import { applyTheme, closePalette, getPrivate, getTheme, openQuickAdd, openScan, setPrivate, useUi } from '../lib/store';
 import { useApi } from '../lib/hooks';
 import { fmtDate, money } from '../lib/format';
 import type { TxList } from '../lib/types';
@@ -27,6 +27,7 @@ export function CommandPalette() {
   const go = (to: string) => () => nav(to);
   const commands = useMemo<Cmd[]>(() => [
     { id: 'a-exp', label: 'Add an expense', icon: <Plus size={16} />, run: () => openQuickAdd('expense'), keywords: 'new spend purchase' },
+    { id: 'a-scan', label: 'Scan a screenshot', icon: <ScanText size={16} />, run: openScan, keywords: 'upload photo receipt notification banner ocr' },
     { id: 'a-inc', label: 'Add income', icon: <Plus size={16} />, run: () => openQuickAdd('income'), keywords: 'new paycheck' },
     { id: 'a-tr', label: 'Transfer between accounts', icon: <ArrowLeftRight size={16} />, run: () => openQuickAdd('transfer'), keywords: 'move money' },
     { id: 'a-goal', label: 'New savings goal', icon: <Target size={16} />, run: go('/goals?new=1') },

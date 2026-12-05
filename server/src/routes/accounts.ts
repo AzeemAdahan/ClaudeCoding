@@ -28,15 +28,15 @@ export function accountsRouter({ db }: Ctx) {
       name: z.string().trim().min(1).max(80),
       type: z.enum(ACCOUNT_TYPES),
       balance: z.number().int(),
-      institution: z.string().trim().max(80).optional(),
+      institution: z.string().trim().max(80).optional(), mask: z.string().trim().regex(/^\d{0,4}$/).nullable().optional(),
       apr: z.number().min(0).max(100).optional(),
       min_payment: z.number().int().min(0).optional(),
     }), req.body);
     const userId = uid(req);
     // Debts are entered as positive amounts owed; store as negative.
     const bal = ['credit', 'loan'].includes(b.type) && b.balance > 0 ? -b.balance : b.balance;
-    const acct = run(db, `insert into accounts (user_id, name, institution, type, balance, apr, min_payment, is_manual, sort) values (?,?,?,?,?,?,?,1,
-      (select coalesce(max(sort),0)+1 from accounts where user_id=?))`, userId, b.name, b.institution || 'Manual', b.type, bal, b.apr ?? 0, b.min_payment ?? 0, userId);
+    const acct = run(db, `insert into accounts (user_id, name, institution, type, balance, apr, min_payment, mask, is_manual, sort) values (?,?,?,?,?,?,?,?,1,
+      (select coalesce(max(sort),0)+1 from accounts where user_id=?))`, userId, b.name, b.institution || 'Manual', b.type, bal, b.apr ?? 0, b.min_payment ?? 0, b.mask || null, userId);
     run(db, 'insert into account_snapshots (account_id, date, balance) values (?,?,?)', acct.id, today(), bal);
     res.status(201).json(get(db, 'select * from accounts where id=?', acct.id));
   });
@@ -49,16 +49,16 @@ export function accountsRouter({ db }: Ctx) {
       name: z.string().trim().min(1).max(80).optional(),
       type: z.enum(ACCOUNT_TYPES).optional(),
       institution: z.string().trim().max(80).optional(),
-      is_hidden: z.boolean().optional(),
+      is_hidden: z.boolean().optional(), mask: z.string().trim().regex(/^\d{0,4}$/).nullable().optional(),
       in_networth: z.boolean().optional(),
       balance: z.number().int().optional(),
       apr: z.number().min(0).max(100).optional(),
       min_payment: z.number().int().min(0).optional(),
     }), req.body);
-    run(db, `update accounts set name=?, type=?, institution=?, is_hidden=?, in_networth=?, balance=?, apr=?, min_payment=? where id=?`,
+    run(db, `update accounts set name=?, type=?, institution=?, is_hidden=?, in_networth=?, balance=?, apr=?, min_payment=?, mask=? where id=?`,
       b.name ?? acct.name, b.type ?? acct.type, b.institution ?? acct.institution,
       b.is_hidden === undefined ? acct.is_hidden : b.is_hidden, b.in_networth === undefined ? acct.in_networth : b.in_networth,
-      b.balance !== undefined && acct.item_id == null ? b.balance : acct.balance, b.apr ?? acct.apr, b.min_payment ?? acct.min_payment, aid);
+      b.balance !== undefined && acct.item_id == null ? b.balance : acct.balance, b.apr ?? acct.apr, b.min_payment ?? acct.min_payment, b.mask === undefined || acct.item_id != null ? acct.mask : b.mask || null, aid);
     if (b.balance !== undefined && acct.item_id == null) {
       run(db, 'insert into account_snapshots (account_id, date, balance) values (?,?,?) on conflict(account_id, date) do update set balance=excluded.balance', aid, today(), b.balance);
     }

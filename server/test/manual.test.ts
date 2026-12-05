@@ -5,7 +5,7 @@ import type { Server } from 'node:http';
 import { loadConfig } from '../src/config.js';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
-import { parseAlert } from '../src/capture.js';
+import { parseAlert, findDate } from '../src/capture.js';
 import { simulatePayoff } from '../src/debt.js';
 
 const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -259,7 +259,7 @@ test('changing the passcode', async () => {
 });
 
 test('alert parser handles common bank and Wallet wording', () => {
-  assert.deepEqual(parseAlert('Chase: You made a $12.34 transaction with STARBUCKS.'), { merchant: 'STARBUCKS', amount: 1234, income: false, card: null });
+  assert.deepEqual(parseAlert('Chase: You made a $12.34 transaction with STARBUCKS.'), { merchant: 'STARBUCKS', amount: 1234, income: false, card: null, date: null });
   const a = parseAlert('Your card ending in 4821 was used for $45.00 at AMAZON.COM on 12/04.');
   assert.equal(a.amount, 4500);
   assert.equal(a.merchant, 'AMAZON.COM');
@@ -282,4 +282,68 @@ test('payoff simulation matches hand math', () => {
   assert.ok(fast.months < r.months);
   // A payment that never covers interest never finishes
   assert.equal(simulatePayoff([{ id: 1, name: 'x', balance: 1000000, apr: 30, min_payment: 1000 }], 0, 'avalanche', 120).capped, true);
+});
+
+test('parser reads dates, OCR noise and banner layouts', () => {
+  const now = new Date(2026, 11, 5);
+  assert.equal(findDate('Charged on Dec 4', now), '2026-12-04');
+  assert.equal(findDate('12/03/2026 purchase', now), '2026-12-03');
+  assert.equal(findDate('Yesterday at 9:41', now), '2026-12-04');
+  assert.equal(findDate('Dec 28', new Date(2027, 0, 2)), '2026-12-28');
+  assert.equal(findDate('nothing here', now), null);
+  const banner = parseAlert('Wallet\nBlue Bottle Coffee\nS5.75 Amex Gold\nnow');
+  assert.equal(banner.amount, 575);
+  assert.equal(banner.merchant, 'Blue Bottle Coffee');
+});
+
+test('screenshot capture matches a named card, reads the date and dedupes', async () => {
+  await api('/auth/logout', { body: {} });
+  await api('/auth/login', { body: { passcode: 'new passcode!' } });
+  const gold = (await api('/accounts', { body: { name: 'Amex Gold', type: 'credit', balance: 0, institution: 'American Express', mask: '1005' } })).json;
+  assert.equal(gold.mask, '1005');
+  await api('/accounts', { body: { name: 'Amex Platinum', type: 'credit', balance: 0, institution: 'American Express', mask: '2008' } });
+  const r = await api('/transactions/capture', { body: { text: 'Amex Gold Card\nShake Shack\n$23.50\nDec 4' } });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.account, 'Amex Gold');
+  assert.equal(r.json.amount, -23.5);
+  assert.match(r.json.date, /-12-04$/);
+  const again = await api('/transactions/capture', { body: { text: 'Amex Gold Card\nShake Shack\n$23.50\nDec 4' } });
+  assert.equal(again.json.duplicate, true);
+  const byDigits = await api('/transactions/capture', { body: { text: 'Card ending in 2008 was used for $9.00 at Uber Eats' } });
+  assert.equal(byDigits.json.account, 'Amex Platinum');
+  const viaIssuer = await api('/transactions/capture', { body: { text: 'American Express: A charge of $31.00 was made on your Gold Card at Whole Foods' } });
+  assert.equal(viaIssuer.json.account, 'Amex Gold');
+  assert.equal((await api('/transactions/capture', { body: { text: 'no money in this one' } })).status, 400);
+});
+
+test('trips: budget lines, spending, auto filing of captures', async () => {
+  const t = (await api('/trips', { body: { name: 'Lisbon', start_date: day(1), end_date: day(-4), travelers: 2 } })).json;
+  assert.equal((await api('/trips', { body: { name: 'Bad', start_date: day(-4), end_date: day(1) } })).status, 400);
+  await api(`/trips/${t.id}/lines`, { method: 'PUT', body: { lines: [{ category: 'Flights', planned: 80000 }, { category: 'Food', planned: 40000 }] } });
+  // A capture dated today lands inside the trip dates and is filed automatically
+  const cap = await api('/transactions/capture', { body: { text: 'Card ending in 2008 was used for $60.00 at Time Out Market' } });
+  assert.ok(cap.json.trip);
+  const accts = (await api('/accounts')).json.accounts;
+  const acct = accts.find((a: any) => a.type === 'checking' || a.type === 'credit');
+  const flight = (await api('/transactions', { body: { account_id: acct.id, date: day(10), amount: -70000, name: 'TAP Air', category_id: null, trip_id: t.id, trip_cat: 'Flights' } })).json;
+  assert.equal(flight.trip_id, t.id);
+  const d = (await api(`/trips/${t.id}`)).json;
+  assert.equal(d.budget, 120000);
+  assert.equal(d.spent, 76000);
+  assert.equal(d.remaining, 44000);
+  assert.equal(d.per_person, 38000);
+  assert.equal(d.lines.find((l: any) => l.category === 'Flights').spent, 70000);
+  // Attach by dates picks up unfiled spending in the window only
+  const loose = (await api('/transactions', { body: { account_id: acct.id, date: day(0), amount: -1500, name: 'Pastel de nata' } })).json;
+  const att = await api(`/trips/${t.id}/attach`, { body: { from_dates: true } });
+  assert.ok(att.json.attached >= 1);
+  assert.equal(((await api('/transactions?q=Pastel')).json.items[0]).trip_id, t.id);
+  void loose;
+  // Backup round-trips trips
+  const before = (await api('/trips')).json.trips.find((x: any) => x.name === 'Lisbon').spent;
+  const bak = (await api('/settings/export')).json;
+  assert.ok(bak.trips.length >= 1);
+  assert.equal((await api('/settings/import', { body: { confirm: 'RESTORE', data: bak } })).status, 200);
+  assert.equal((await api('/trips')).json.trips.find((x: any) => x.name === 'Lisbon').spent, before);
+  assert.equal((await api(`/trips/${(await api('/trips')).json.trips[0].id}`, { method: 'DELETE' })).status, 200);
 });

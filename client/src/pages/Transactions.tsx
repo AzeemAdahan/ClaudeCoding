@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowDownToLine, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight } from 'lucide-react';
+import { ArrowDownToLine, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import { fmtDate, fromCents, money, rangeDates, RANGES, relDay, todayISO, toCents } from '../lib/format';
@@ -9,7 +9,7 @@ import type { Category, Tx, TxList } from '../lib/types';
 import { AccountSelect, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
 import { Avatar, Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
-import { openQuickAdd } from '../lib/store';
+import { openQuickAdd, openScan } from '../lib/store';
 
 const PAGE = 50;
 type KindFilter = '' | 'expense' | 'income' | 'transfer';
@@ -63,6 +63,7 @@ export function Transactions() {
     <div className="pb-24">
       <PageHeader title="Transactions" sub={data ? `${data.total.toLocaleString()} ${filtered ? 'matching' : 'in this period'}` : ' '}
         actions={<>
+          <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan</Button>
           <Button size="sm" icon={<FileUp size={15} />} onClick={() => setImporting(true)}>Import CSV</Button>
           <a href={exportUrl} download><Button size="sm" icon={<ArrowDownToLine size={15} />}>Export</Button></a>
           <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => openQuickAdd()}>Add</Button>
@@ -173,18 +174,22 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
   const [rule, setRule] = useState(false);
   const [picking, setPicking] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [tripId, setTripId] = useState<number | ''>('');
+  const [tripCat, setTripCat] = useState('Other');
+  const trips = useApi<{ trips: { id: number; name: string }[] }>('/trips', {}, Boolean(tx));
   const last = useRef<number | null>(null);
 
   useEffect(() => {
     if (tx && last.current !== tx.id) {
       last.current = tx.id;
-      setMerchant(tx.merchant); setNotes(tx.notes); setTags(tx.tags); setExcluded(Boolean(tx.excluded)); setCat(undefined); setSimilar(true); setRule(false);
+      setMerchant(tx.merchant); setNotes(tx.notes); setTags(tx.tags); setExcluded(Boolean(tx.excluded)); setCat(undefined); setSimilar(true); setRule(false); setTripId(tx.trip_id ?? ''); setTripCat(tx.trip_cat ?? 'Other');
     }
     if (!tx) last.current = null;
   }, [tx]);
 
   const save = useAction(() => api.patch(`/transactions/${tx!.id}`, {
     merchant: merchant.trim() || tx!.merchant, notes, tags, excluded,
+    ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
     ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
   }), { success: 'Saved', onSuccess: onClose });
   const del = useAction(() => api.del(`/transactions/${tx!.id}`), { success: 'Deleted', onSuccess: () => { setConfirm(false); onClose(); } });
@@ -215,6 +220,12 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
               </div>
             )}
           </div>
+          {(trips.data?.trips.length ?? 0) > 0 && (
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Trip"><Select value={tripId} onChange={(e) => setTripId(e.target.value ? Number(e.target.value) : '')}><option value="">None</option>{trips.data!.trips.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
+              {tripId !== '' && <Field label="Part of the trip"><Select value={tripCat} onChange={(e) => setTripCat(e.target.value)}>{['Flights', 'Lodging', 'Food', 'Transport', 'Activities', 'Shopping', 'Other'].map((c) => <option key={c}>{c}</option>)}</Select></Field>}
+            </div>
+          )}
           <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Add a note…" /></Field>
           <Field label="Tags" hint="Separate with commas, e.g. vacation, reimbursable"><Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="tax, work" /></Field>
           <div className="flex items-center justify-between rounded-xl border border-line p-3.5">

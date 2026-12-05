@@ -1,9 +1,10 @@
 import express, { Router } from 'express';
-import { all, get, run } from '../db.js';
+import { all, get, run, type DB } from '../db.js';
 import { randomToken, sha256 } from '../crypto.js';
 import { HttpError, today } from '../util.js';
 import { cleanMerchant, loadRules, matchRule } from '../categories.js';
 import { parseAlert, toCents } from '../capture.js';
+import { activeTrip, guessTripCat } from '../trips.js';
 import type { Ctx } from '../sync.js';
 
 const hits = new Map<string, number[]>();
@@ -23,6 +24,73 @@ const isoDate = (v: unknown): string => {
   return today();
 };
 
+
+const norm = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+const FILLER = new Set(['card', 'credit', 'the', 'and', 'account', 'bank', 'rewards', 'reward']);
+const ISSUER_ALIAS = new Set(['amex', 'american', 'express', 'chase', 'citi', 'capital', 'one', 'discover']);
+/**
+ * How well an account's name matches the text of an alert. "Amex Gold" matches "Amex Gold Card",
+ * and also "American Express: Gold Card" because the issuer is recognised and the product word (Gold) is present.
+ */
+function nameScore(a: { name: string; institution: string | null }, hay: string): number {
+  const has = (w: string) => hay.includes(' ' + w + ' ');
+  const words = norm(a.name).split(' ').filter((w) => w.length >= 3 && !FILLER.has(w));
+  if (!words.length) return 0;
+  if (words.every(has)) return 10 + words.length;
+  const inst = norm(a.institution ?? '').split(' ').filter((w) => w.length >= 3);
+  const product = words.filter((w) => !inst.includes(w) && !ISSUER_ALIAS.has(w));
+  const issuerSeen = inst.some(has) || (has('american') && has('express')) || has('amex');
+  return product.length && issuerSeen && product.every(has) ? 5 + product.length : 0;
+}
+
+/**
+ * Turn the text of an alert (or the fields a Shortcut sends) into a transaction waiting for review.
+ * Shared by the token endpoint used by Shortcuts and by screenshot upload inside the app.
+ */
+export function captureTransaction(db: DB, user: { id: number; capture_account_id: number | null }, b: Record<string, unknown>, source: 'alert' | 'screenshot' = 'alert') {
+  const text = str(b.text) || str(b.message) || str(b.body);
+  const parsed = text ? parseAlert(text) : { merchant: null, amount: null, income: false, card: null, date: null };
+
+  let amount = toCents(b.amount) ?? parsed.amount;
+  if (amount == null || amount === 0) throw new HttpError(400, 'Could not find an amount');
+  const type = str(b.type).toLowerCase();
+  const income = type === 'income' || type === 'deposit' || (type === '' && parsed.income) || amount < 0 && type === 'refund';
+  // Wallet and bank alerts report purchases as positive numbers. Money in is the exception.
+  amount = income ? Math.abs(amount) : -Math.abs(amount);
+
+  const rawMerchant = str(b.merchant) || str(b.name) || parsed.merchant || 'Unknown merchant';
+  const merchant = cleanMerchant(rawMerchant);
+  const date = str(b.date) ? isoDate(b.date) : parsed.date ?? (str(b.taken_at) ? isoDate(b.taken_at) : today());
+
+  const cardHint = str(b.card) || str(b.account);
+  const last4 = (cardHint.match(/\d{4}/)?.[0]) || parsed.card;
+  const accts = all<any>(db, `select * from accounts where user_id=? and is_hidden=0 and item_id is null order by sort, id`, user.id);
+  if (!accts.length) throw new HttpError(400, 'Add an account in Ledger first');
+  const hay = ' ' + norm(`${cardHint} ${text}`) + ' ';
+  // A card called "Amex Gold" matches an alert that says "Amex Gold Card". Longest name wins.
+  const byName = accts.map((a) => ({ a, score: nameScore(a, hay) })).filter((x) => x.score > 0).sort((x, y) => y.score - x.score)[0]?.a;
+  const acct = (last4 && accts.find((a) => a.mask === last4))
+    || byName
+    || accts.find((a) => a.id === user.capture_account_id)
+    || (income ? accts.find((a) => a.type === 'checking') : accts.find((a) => a.type === 'credit') || accts.find((a) => a.type === 'checking'))
+    || accts.find((a) => a.type === 'checking') || accts[0];
+
+  // The same tap can fire twice, and the same screenshot can be uploaded twice. Treat those as one.
+  const window = source === 'screenshot' ? "-1 day" : "-10 minutes";
+  const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and date=? and needs_review=1 and created_at > datetime('now','${window}')`, user.id, acct.id, amount, merchant, date);
+  if (dup) return { ok: true, duplicate: true, id: dup.id, merchant, amount: amount / 100, date, account: acct.name };
+
+  const cat = matchRule(loadRules(db, user.id), { name: rawMerchant, merchant })?.category_id ?? null;
+  // On a trip? File spending under it so the trip budget tracks itself.
+  const trip = amount < 0 ? activeTrip(db, user.id, date) : undefined;
+  const catName = cat ? get<{ name: string }>(db, 'select name from categories where id=?', cat)?.name : null;
+  const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, is_manual, needs_review, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,1,1,?,?)`,
+    user.id, acct.id, date, amount, rawMerchant, merchant, cat, source === 'screenshot' ? 'Captured from screenshot' : text ? 'Captured from alert' : 'Captured from iPhone', trip?.id ?? null, trip ? guessTripCat(catName) : null);
+  run(db, 'update accounts set balance = balance + ? where id=?', amount, acct.id);
+  return { ok: true, id: row.id, merchant, amount: amount / 100, date, account: acct.name, categorized: cat != null, trip: trip?.id ?? null };
+}
+
 export const newCaptureToken = () => 'ledger_' + randomToken(24);
 
 /**
@@ -39,42 +107,9 @@ export function captureRouter({ db }: Ctx) {
     const token = (auth.startsWith('Bearer ') ? auth.slice(7) : '') || req.get('x-capture-key') || str(req.query.key);
     const user = token ? get<any>(db, 'select id, capture_account_id from users where capture_hash=?', sha256(token)) : undefined;
     if (!user) throw new HttpError(401, 'Bad capture key');
-
     const b: Record<string, unknown> = typeof req.body === 'string' ? { text: req.body } : (req.body ?? {});
-    const text = str(b.text) || str(b.message) || str(b.body);
-    const parsed = text ? parseAlert(text) : { merchant: null, amount: null, income: false, card: null };
-
-    let amount = toCents(b.amount) ?? parsed.amount;
-    if (amount == null || amount === 0) throw new HttpError(400, 'Could not find an amount');
-    const type = str(b.type).toLowerCase();
-    const income = type === 'income' || type === 'deposit' || (type === '' && parsed.income) || amount < 0 && type === 'refund';
-    // Wallet and bank alerts report purchases as positive numbers. Money in is the exception.
-    amount = income ? Math.abs(amount) : -Math.abs(amount);
-
-    const rawMerchant = str(b.merchant) || str(b.name) || parsed.merchant || 'Unknown merchant';
-    const merchant = cleanMerchant(rawMerchant);
-    const date = isoDate(b.date);
-
-    const cardHint = str(b.card) || str(b.account);
-    const last4 = (cardHint.match(/\d{4}/)?.[0]) || parsed.card;
-    const accts = all<any>(db, `select * from accounts where user_id=? and is_hidden=0 and item_id is null order by sort, id`, user.id);
-    if (!accts.length) throw new HttpError(400, 'Add an account in Ledger first');
-    const low = cardHint.toLowerCase();
-    const acct = (last4 && accts.find((a) => a.mask === last4))
-      || (low && accts.find((a) => a.name.toLowerCase().includes(low) || (low.length > 3 && low.includes(a.name.toLowerCase()))))
-      || accts.find((a) => a.id === user.capture_account_id)
-      || (income ? accts.find((a) => a.type === 'checking') : accts.find((a) => a.type === 'credit') || accts.find((a) => a.type === 'checking'))
-      || accts.find((a) => a.type === 'checking') || accts[0];
-
-    // Wallet can fire twice for one tap. Treat an identical capture in the last few minutes as the same one.
-    const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and needs_review=1 and created_at > datetime('now','-10 minutes')`, user.id, acct.id, amount, merchant);
-    if (dup) return res.json({ ok: true, duplicate: true, id: dup.id });
-
-    const cat = matchRule(loadRules(db, user.id), { name: rawMerchant, merchant })?.category_id ?? null;
-    const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, is_manual, needs_review) values (?,?,?,?,?,?,?,?,1,1)`,
-      user.id, acct.id, date, amount, rawMerchant, merchant, cat, text ? 'Captured from alert' : 'Captured from iPhone');
-    run(db, 'update accounts set balance = balance + ? where id=?', amount, acct.id);
-    res.status(201).json({ ok: true, id: row.id, merchant, amount: amount / 100, account: acct.name, categorized: cat != null });
+    const out = captureTransaction(db, user, b);
+    res.status(out.duplicate ? 200 : 201).json(out);
   });
 
   return r;
