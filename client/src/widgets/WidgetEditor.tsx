@@ -1,21 +1,23 @@
 import { useMemo, useState } from 'react';
+import { useShowIncome } from '../lib/store';
 import { ArrowLeft } from 'lucide-react';
 import { Button, Field, Input, Modal, Select, Textarea, cx } from '../components/ui';
 import { Icon } from '../lib/icons';
 import { useCategories } from '../lib/hooks';
 import { RANGES } from '../lib/format';
-import { SPAN_OPTIONS, WIDGETS, WIDGET_BY_TYPE, type WidgetMeta } from './registry';
+import { SPAN_OPTIONS, WIDGETS, WIDGET_BY_TYPE, isIncomeWidget, type WidgetMeta } from './registry';
 
 export interface WidgetDraft { type: string; title: string; span: number; config: Record<string, any> }
 
 function Fields({ meta, config, onChange }: { meta: WidgetMeta; config: Record<string, any>; onChange: (c: Record<string, any>) => void }) {
+  const showIncome = useShowIncome();
   const { data: cats } = useCategories();
   const set = (k: string, v: any) => onChange({ ...config, [k]: v });
   return (
     <>
       {meta.fields.map((f) => {
         if (f.kind === 'range') return <Field key={f.key} label={f.label}><Select value={config[f.key] ?? 'this_month'} onChange={(e) => set(f.key, e.target.value)}>{(f.options ?? RANGES).map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</Select></Field>;
-        if (f.kind === 'select') return <Field key={f.key} label={f.label}><Select value={config[f.key] ?? f.options[0].key} onChange={(e) => set(f.key, e.target.value)}>{f.options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</Select></Field>;
+        if (f.kind === 'select') return <Field key={f.key} label={f.label}><Select value={config[f.key] ?? f.options[0].key} onChange={(e) => set(f.key, e.target.value)}>{f.options.filter((o) => showIncome || !(f.key === 'metric' && ['income', 'net', 'savings_rate'].includes(o.key))).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</Select></Field>;
         if (f.kind === 'number') return <Field key={f.key} label={f.label}><Input type="number" min={f.min} max={f.max} value={config[f.key] ?? meta.config[f.key] ?? f.min} onChange={(e) => set(f.key, Math.max(f.min, Math.min(f.max, Number(e.target.value) || f.min)))} /></Field>;
         if (f.kind === 'category') return (
           <Field key={f.key} label={f.label}>
@@ -32,6 +34,7 @@ function Fields({ meta, config, onChange }: { meta: WidgetMeta; config: Record<s
 
 /** Add flow: pick a widget type, then configure it. Edit flow: jump straight to configuration. */
 export function WidgetEditor({ open, onClose, onSave, initial, saving }: { open: boolean; onClose: () => void; onSave: (d: WidgetDraft) => void; initial?: WidgetDraft | null; saving?: boolean }) {
+  const showIncome = useShowIncome();
   const [draft, setDraft] = useState<WidgetDraft | null>(null);
   const current = draft ?? initial ?? null;
   const meta = current ? WIDGET_BY_TYPE[current.type] : null;
@@ -53,7 +56,7 @@ export function WidgetEditor({ open, onClose, onSave, initial, saving }: { open:
         </>) : undefined}>
       {!meta || !current ? (
         <div className="grid sm:grid-cols-2 gap-2.5">
-          {WIDGETS.map((m) => (
+          {WIDGETS.filter((m) => showIncome || !isIncomeWidget({ type: m.type })).map((m) => (
             <button key={m.type} onClick={() => pick(m)} className="group text-left flex gap-3 rounded-xl border border-line p-3.5 hover:border-brand/50 hover:bg-brand-soft/40 transition-all">
               <span className="size-10 shrink-0 rounded-xl bg-brand-soft text-brand grid place-items-center group-hover:scale-105 transition-transform"><Icon name={m.icon} /></span>
               <span className="min-w-0"><span className="block font-medium text-sm">{m.label}</span><span className="block text-[12.5px] text-muted leading-snug mt-0.5">{m.description}</span></span>

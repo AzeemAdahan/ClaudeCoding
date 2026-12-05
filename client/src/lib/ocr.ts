@@ -5,7 +5,7 @@ const BASE = new URL(import.meta.env.BASE_URL, document.baseURI).href;
 let worker: Promise<TessWorker> | null = null;
 let onProgress: ((p: number, label: string) => void) | null = null;
 
-/** The engine loads once, from files served by your own Ledger server. Nothing leaves the device. */
+/** The engine loads once, from files served by your own Finance Pro server. Nothing leaves the device. */
 async function getWorker(): Promise<TessWorker> {
   if (!worker) {
     worker = (async () => {

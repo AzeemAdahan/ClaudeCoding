@@ -136,7 +136,7 @@ export function authRouter(ctx: Ctx): ExpressRouter {
       const hasOwner = Boolean(get(ctx.db, 'select 1 x from users where is_demo=0 limit 1'));
       if (hasOwner && !ctx.config.allowSignups) {
         await ctx.plaid.removeItem(ex.access_token).catch(() => {});
-        throw new HttpError(403, 'This Ledger is private and these accounts are not linked to it. Sign in with the bank you originally connected.', 'NOT_OWNER');
+        throw new HttpError(403, 'This Finance Pro is private and these accounts are not linked to it. Sign in with the bank you originally connected.', 'NOT_OWNER');
       }
 
       const userId = tx(ctx.db, () => {
@@ -157,7 +157,7 @@ export function authRouter(ctx: Ctx): ExpressRouter {
   /** First run: create the owner with a passcode. No bank needed. */
   r.post('/auth/setup', rateLimit(10, 60_000), (req, res) => {
     const b = parse(z.object({ name: z.string().trim().min(1).max(40), passcode: z.string().min(6, 'Use at least 6 characters').max(100), currency: z.string().length(3).toUpperCase().optional() }), req.body);
-    if (get(ctx.db, 'select 1 x from users where is_demo=0 limit 1')) throw new HttpError(403, 'This Ledger is already set up. Sign in with your passcode.', 'ALREADY_SETUP');
+    if (get(ctx.db, 'select 1 x from users where is_demo=0 limit 1')) throw new HttpError(403, 'This Finance Pro is already set up. Sign in with your passcode.', 'ALREADY_SETUP');
     const userId = tx(ctx.db, () => {
       const id = run(ctx.db, 'insert into users (name, currency, passcode_hash, onboarded) values (?,?,?,0)', b.name, b.currency ?? 'USD', hashPasscode(b.passcode)).id;
       seedCategories(ctx.db, id);

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShowIncome } from '../lib/store';
 import { useApi, useCategories } from '../lib/hooks';
 import { money, pct, RANGES, rangeLabel } from '../lib/format';
 import type { CategorySpend, Summary } from '../lib/types';
@@ -7,6 +8,7 @@ import { Icon } from '../lib/icons';
 import { CashFlowWidget, CategoryTrendWidget, IncomeSourcesWidget, MoneyFlowWidget, TopMerchantsWidget } from '../widgets/widgets';
 
 export function Reports() {
+  const showIncome = useShowIncome();
   const [range, setRange] = useState('last_90');
   const [trendCat, setTrendCat] = useState<number | undefined>();
   const { data: s } = useApi<Summary>('/analytics/summary', { range });
@@ -17,7 +19,7 @@ export function Reports() {
 
   return (
     <div>
-      <PageHeader title="Reports" sub="See where your money comes from and where it goes." actions={<RangeSelect value={range} onChange={setRange} options={RANGES} />} />
+      <PageHeader title="Reports" sub={showIncome ? "See where your money comes from and where it goes." : "See where your money goes."} actions={<RangeSelect value={range} onChange={setRange} options={RANGES} />} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         {!s ? [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />) : [
@@ -25,7 +27,7 @@ export function Reports() {
           { l: 'Spending', v: money(s.spending, { whole: true }), now: s.spending, prev: s.prev.spending, good: 'down' as const },
           { l: 'Net cash flow', v: money(s.net, { whole: true, sign: true }), now: s.net, prev: s.prev.net, good: 'up' as const },
           { l: 'Savings rate', v: s.savings_rate == null ? '—' : pct(s.savings_rate, 1), now: s.savings_rate ?? 0, prev: s.prev.savings_rate ?? 0, good: 'up' as const, f: 'percent' as const },
-        ].map((x, i) => (
+        ].filter((x) => showIncome || ['Spending'].includes(x.l)).map((x, i) => (
           <Card key={x.l} className="anim-up" style={{ animationDelay: `${i * 40}ms` }}>
             <p className="text-[13px] text-muted font-medium">{x.l}</p>
             <p className={cx('text-[26px] font-semibold tracking-tight num mt-1.5', x.l === 'Net cash flow' && (s.net >= 0 ? 'text-pos' : 'text-neg'))}>{x.v}</p>
@@ -35,8 +37,8 @@ export function Reports() {
       </div>
 
       <div className="space-y-4">
-        <Card><SectionTitle title="Income vs. spending" sub={rangeLabel(months)} /><CashFlowWidget config={{ range: months }} /></Card>
-        <Card><SectionTitle title="Where your money goes" sub="Income on the left, spending on the right" /><MoneyFlowWidget config={{ range }} /></Card>
+        <Card><SectionTitle title={showIncome ? 'Income vs. spending' : 'Spending by month'} sub={rangeLabel(months)} /><CashFlowWidget config={{ range: months }} /></Card>
+        {showIncome && <Card><SectionTitle title="Where your money goes" sub="Income on the left, spending on the right" /><MoneyFlowWidget config={{ range }} /></Card>}
 
         <Card>
           <SectionTitle title="Spending by category" sub={cats ? `${money(cats.total, { whole: true })} total` : undefined} />
@@ -61,7 +63,7 @@ export function Reports() {
 
         <div className="grid lg:grid-cols-2 gap-4">
           <Card><SectionTitle title="Top merchants" /><TopMerchantsWidget config={{ range, limit: 8 }} /></Card>
-          <Card><SectionTitle title="Income sources" /><IncomeSourcesWidget config={{ range }} /></Card>
+          {showIncome && <Card><SectionTitle title="Income sources" /><IncomeSourcesWidget config={{ range }} /></Card>}
         </div>
 
         <Card>

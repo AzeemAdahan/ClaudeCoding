@@ -5,12 +5,12 @@ import { AlertCircle, Check, ChevronRight, Flame, Inbox, Plus, Sparkles, Trash2 
 import { api } from '../lib/api';
 import { usePlan, useGoals, useInsights } from '../lib/hooks';
 import { addDaysISO, fmtDate, money, toCents, fromCents, todayISO } from '../lib/format';
-import { toast } from '../lib/store';
+import { toast, useShowIncome } from '../lib/store';
 import { Icon, ICON_CHOICES } from '../lib/icons';
 import type { PlanRow, PlanItem, Priority } from '../lib/types';
 import { Button, ConfirmModal, Field, Input, Modal, MoneyInput, Progress, Segmented, Select, Skeleton, cx } from '../components/ui';
 
-const GROUP_LABEL: Record<string, string> = { bills: 'Bills and paychecks', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', anytime: 'Anytime' };
+const GROUP_LABEL: Record<string, string> = { bills: 'Bills', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', anytime: 'Anytime' };
 const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -30,7 +30,9 @@ export function Plan() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const [date, setDate] = useState<string | undefined>();
-  const { data, isLoading } = usePlan(date);
+  const showIncome = useShowIncome();
+  const { data: planData, isLoading } = usePlan(date);
+  const data = useMemo(() => planData && (showIncome ? planData : { ...planData, groups: planData.groups.map((g) => ({ ...g, items: g.items.filter((r) => r.kind !== 'income') })).filter((g) => g.items.length) }), [planData, showIncome]);
   const { data: insights } = useInsights();
   const [editing, setEditing] = useState<PlanItem | 'new' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);

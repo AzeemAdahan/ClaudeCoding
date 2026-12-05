@@ -141,3 +141,20 @@ body {
 .check-pop { animation: check-pop .28s cubic-bezier(.2,.7,.2,1); }
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .anim-sheet { animation: sheet-up .26s cubic-bezier(.2,.7,.2,1) both; }
+
+/* iOS 26 style glass: the floating tab bar and sheets blur whatever scrolls behind them. */
+.glass {
+  background: color-mix(in srgb, var(--surface) 68%, transparent);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid color-mix(in srgb, #ffffff 50%, var(--line));
+  box-shadow: 0 12px 34px -10px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.6);
+}
+.dark .glass { border-color: rgb(255 255 255 / 0.09); box-shadow: 0 12px 34px -10px rgb(0 0 0 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.08); }
+
+/* iPhone details: no grey tap flash, no double tap zoom, and no zoom when a field gets focus (iOS zooms any field under 16px). */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+button, a, summary, [role="button"] { touch-action: manipulation; }
+@media (pointer: coarse) {
+  :is(input, select, textarea)[class*="text-sm"], :is(input, select, textarea)[class*="text-[13px]"], :is(input, select, textarea)[class*="text-[14px]"], :is(input, select, textarea)[class*="text-[15px]"] { font-size: 16px !important; }
+}

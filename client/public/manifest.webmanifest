@@ -1,6 +1,6 @@
 {
-  "name": "Ledger",
-  "short_name": "Ledger",
+  "name": "Finance Pro",
+  "short_name": "Finance Pro",
   "description": "Your money, in one place.",
   "start_url": "./",
   "scope": "./",

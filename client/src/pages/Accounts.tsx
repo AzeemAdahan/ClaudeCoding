@@ -126,7 +126,7 @@ export function Accounts() {
       <ConfirmModal open={Boolean(deleting)} onClose={() => setDeleting(null)} onConfirm={() => del.mutate(deleting!.id)} loading={del.isPending} danger confirmLabel="Delete account" title={`Delete ${deleting?.name}?`} body="Its transactions will be deleted too. This can't be undone." />
       <Modal open={Boolean(disconnect)} onClose={() => setDisconnect(null)} title={`Disconnect ${disconnect?.institution_name ?? 'bank'}?`} size="sm"
         footer={<><Button onClick={() => setDisconnect(null)}>Cancel</Button><Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ id: disconnect!.id, keep })}>Disconnect</Button></>}>
-        <p className="text-sm text-muted mb-4">Ledger stops syncing and revokes its access at Plaid.</p>
+        <p className="text-sm text-muted mb-4">Finance Pro stops syncing and revokes its access at Plaid.</p>
         <Checkbox checked={keep} onChange={setKeep} label="Keep my accounts and transaction history as manual accounts" />
       </Modal>
       {connect.node}
@@ -190,7 +190,7 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
                 })}
               </div>
             )}
-            <p className="text-xs text-muted mt-2">Or type your own name below. Ledger uses the name and the last four digits to match captured purchases to the right card.</p>
+            <p className="text-xs text-muted mt-2">Or type your own name below. Finance Pro uses the name and the last four digits to match captured purchases to the right card.</p>
           </div>
         )}
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'credit' ? 'e.g. Amex Gold' : 'e.g. Emergency cash'} maxLength={80} autoFocus={type !== 'credit'} /></Field>

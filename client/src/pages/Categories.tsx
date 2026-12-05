@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useCategories, useRules } from '../lib/hooks';
-import { toast } from '../lib/store';
+import { toast, useShowIncome } from '../lib/store';
 import type { Category, Kind, Rule } from '../lib/types';
 import { Icon, ICON_CHOICES } from '../lib/icons';
 import { CategorySelect, Tabs } from '../components/shared';
@@ -11,10 +11,11 @@ import { Badge, Button, Card, CategoryPill, ColorPicker, EmptyState, Field, Icon
 const KINDS: { k: Kind; label: string; sub: string }[] = [
   { k: 'expense', label: 'Spending', sub: 'Counts toward spending and budgets' },
   { k: 'income', label: 'Income', sub: 'Counts toward income' },
-  { k: 'transfer', label: 'Transfers', sub: 'Ignored in spending and income, like moving money between your own accounts' },
+  { k: 'transfer', label: 'Transfers', sub: 'Ignored in your totals, like moving money between your own accounts' },
 ];
 
 export function Categories() {
+  const showIncome = useShowIncome();
   const [tab, setTab] = useState<'categories' | 'rules'>('categories');
   const { data: cats } = useCategories();
   const { data: rules } = useRules();
@@ -28,13 +29,13 @@ export function Categories() {
 
   return (
     <div>
-      <PageHeader title="Categories & Rules" sub="Shape how Ledger sorts your money."
+      <PageHeader title="Categories & Rules" sub="Shape how Finance Pro sorts your money."
         actions={tab === 'categories' ? <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditCat('new')}>New category</Button> : <><Button size="sm" icon={<Wand2 size={15} />} loading={apply.isPending} onClick={() => apply.mutate()}>Apply to all</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditRule('new')}>New rule</Button></>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'categories', label: 'Categories', count: cats?.length }, { value: 'rules', label: 'Rules', count: rules?.length }]} />
 
       {tab === 'categories' && (!cats ? <Skeleton className="h-96" /> : (
         <div className="space-y-6">
-          {KINDS.map(({ k, label, sub }) => (
+          {KINDS.filter((x) => showIncome || x.k !== 'income').map(({ k, label, sub }) => (
             <section key={k} className="anim-up">
               <div className="mb-2.5 px-1"><h2 className="text-[15px] font-semibold">{label}</h2><p className="text-xs text-muted">{sub}</p></div>
               <Card pad={false} className="divide-y divide-line">
@@ -85,6 +86,7 @@ export function Categories() {
 }
 
 function CategoryModal({ target, onClose }: { target: Category | 'new' | null; onClose: () => void }) {
+  const showIncome = useShowIncome();
   const cat = target && target !== 'new' ? target : null;
   const [name, setName] = useState(''); const [kind, setKind] = useState<Kind>('expense'); const [color, setColor] = useState('#257de0'); const [icon, setIcon] = useState('tag');
   useEffect(() => { if (!target) return; if (cat) { setName(cat.name); setKind(cat.kind); setColor(cat.color); setIcon(cat.icon); } else { setName(''); setKind('expense'); setColor('#257de0'); setIcon('tag'); } }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,7 +96,7 @@ function CategoryModal({ target, onClose }: { target: Category | 'new' | null; o
       <div className="space-y-4">
         <div className="flex items-center gap-3 rounded-xl bg-surface-2 p-3"><CategoryPill name={name || 'Preview'} color={color} icon={icon} /></div>
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Coffee" maxLength={40} autoFocus /></Field>
-        <div><span className="block text-[13px] font-medium mb-1.5">Type</span><Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Spending' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfer' }]} /></div>
+        <div><span className="block text-[13px] font-medium mb-1.5">Type</span><Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Spending' }, ...(showIncome || kind === 'income' ? [{ value: 'income' as const, label: 'Income' }] : []), { value: 'transfer', label: 'Transfer' }]} /></div>
         <Field label="Color"><ColorPicker value={color} onChange={setColor} /></Field>
         <Field label="Icon"><div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">{ICON_CHOICES.map((i) => (
           <button key={i} type="button" onClick={() => setIcon(i)} aria-label={i} className={cx('size-9 rounded-lg grid place-items-center border transition-colors', icon === i ? 'border-brand bg-brand-soft text-brand' : 'border-line text-muted hover:bg-surface-2')}><Icon name={i} size={17} /></button>))}</div></Field>

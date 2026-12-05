@@ -73,3 +73,88 @@ export function parseAlert(text: string, now = new Date()): Parsed {
   const c = t.match(CARD);
   return { merchant, amount, income: INCOME.test(t), card: c ? c[1] : null, date: findDate(t, now) };
 }
+
+// ---------- screenshots with more than one transaction ----------
+
+export interface Segment { text: string; merchant: string | null; date: string | null; income: boolean }
+
+const MONEY = /(?:USD|US\$|\$)\s?-?[0-9][0-9,]*(?:\.[0-9]{1,2})?|\bS\d{1,3}(?:,\d{3})*\.\d{2}\b|-?\b[0-9][0-9,]*\.[0-9]{2}\b/;
+const NOT_A_PURCHASE = /\b(balance|available|total|credit limit|statement|minimum|due|apr|rewards?|points|cash back|savings)\b/i;
+const DATE_ONLY = /^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?(?:today|yesterday|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+20\d{2})?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|20\d{2}-\d{2}-\d{2})$/i;
+const CARD_WORDS = /\b(amex|american express|chase|visa|mastercard|discover|citi|capital one|apple card|wallet|debit|credit card|card ending|ending in|checking|savings)\b/i;
+
+const residue = (line: string) => line
+  .replace(new RegExp(MONEY.source, 'gi'), ' ')
+  .replace(/[+•·|>›»]+/g, ' ')
+  .replace(/(?:ending(?:\s+in)?|ends(?:\s+in)?|card\s+x{0,4}|x{2,}|\*{2,}|…|•+)\s*\d{4}\b/gi, ' ')
+  .replace(/\b(?:today|yesterday|just now|now|\d+\s?(?:m|min|mins|h|hr|hrs)\s+ago)\b/gi, ' ')
+  .replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+20\d{2})?\b/gi, ' ')
+  .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, ' ')
+  .replace(/[^A-Za-z0-9&'’.*#\- /]/g, ' ')
+  .replace(/\s+/g, ' ').replace(/^[\s\-–]+|[\s\-–]+$/g, '');
+
+/** A short name beside the amount ("Blue Cafe  -$8.40"), as opposed to a sentence ("You made a $31 transaction with X"). */
+const nameOnly = (r: string) => r.length <= 34 && r.split(' ').length <= 5 && !/\b(made|charged?|was|were|used|purchase|transaction|payment|spent|you|your)\b/i.test(r);
+
+function merchantLike(s: string, known: string[]) {
+  if (s.length < 2 || !/[A-Za-z]{2}/.test(s) || NOT_MERCHANT.test(s) || NOT_A_PURCHASE.test(s)) return false;
+  const n = s.toLowerCase();
+  if (known.some((k) => k.length >= 3 && (n === k || n.includes(k)))) return false;
+  return !(CARD_WORDS.test(s) && s.split(' ').length <= 4);
+}
+
+/**
+ * Split the text of one screenshot into its separate transactions. A bank's activity list, a Wallet
+ * "Latest Transactions" list and a stack of notification banners all work. One amount means one
+ * transaction, which is the same as the old behaviour. `known` holds lowercase names of the user's
+ * cards so a line like "Amex Gold" is never mistaken for a merchant.
+ */
+export function splitTransactions(text: string, now = new Date(), known: string[] = []): Segment[] {
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter(Boolean);
+  const isAnchor = (l: string) => MONEY.test(l) && !NOT_A_PURCHASE.test(l);
+  const anchors = lines.map((l, i) => (isAnchor(l) ? i : -1)).filter((i) => i >= 0);
+  if (anchors.length <= 1) return [{ text, merchant: null, date: null, income: false }];
+
+  // "Merchant  -$12.00" rows carry the merchant on the amount line. Banners put it on an earlier line.
+  const rowLayout = anchors.filter((i) => { const r = residue(lines[i]); return merchantLike(r, known) && nameOnly(r); }).length >= Math.ceil(anchors.length * 0.6);
+  const out: Segment[] = [];
+  let header: string | null = null;
+  let start = 0;
+  const bounds = anchors.map((a, k) => ({ a, next: anchors[k + 1] ?? lines.length }));
+
+  for (const { a, next } of bounds) {
+    let block: string[];
+    if (rowLayout) {
+      // The amount line plus the small print under it, up to the next date heading or amount.
+      block = [lines[a]];
+      for (let j = a + 1; j < next; j++) {
+        if (DATE_ONLY.test(lines[j])) break;
+        block.push(lines[j]);
+      }
+      // A pure date heading above the row sets the date for it and the rows after it.
+      for (let j = start; j < a; j++) if (DATE_ONLY.test(lines[j])) header = findDate(lines[j], now);
+      start = a + 1;
+    } else {
+      block = lines.slice(start, a + 1).filter((l) => !DATE_ONLY.test(l) || (header = findDate(l, now), false));
+      start = a + 1;
+    }
+    const joined = block.join(' ');
+    const own = rowLayout ? lines[a] : block.join(' ');
+    let merchant: string | null = null;
+    if (rowLayout) {
+      merchant = residue(lines[a]);
+    } else {
+      const m = joined.replace(/\s+/g, ' ').match(MERCHANT);
+      if (m) merchant = m[1].trim().replace(/[.\s]+$/, '');
+      else for (let j = block.length - 1; j >= 0 && !merchant; j--) { const r = residue(block[j]); if (merchantLike(r, known)) merchant = r; }
+    }
+    if (merchant && !merchantLike(merchant, known)) merchant = null;
+    out.push({
+      text: joined + (/\+\s?\$/.test(own) ? ' deposit' : ''),
+      merchant,
+      date: findDate(own, now) ?? findDate(joined, now) ?? header,
+      income: /\+\s?\$/.test(own) || INCOME.test(joined),
+    });
+  }
+  return out;
+}

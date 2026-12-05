@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FC } from 'react';
+import { useShowIncome, getShowIncome } from '../lib/store';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, GripVertical, LayoutGrid, MoreHorizontal, Pencil, Plus, RefreshCw, Settings2, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
@@ -8,7 +9,7 @@ import { timeAgo } from '../lib/format';
 import type { Dashboard as DashboardT, Widget } from '../lib/types';
 import { Button, Card, ConfirmModal, EmptyState, Field, IconButton, Input, Menu, Modal, SectionTitle, Skeleton, cx } from '../components/ui';
 import { WidgetEditor, type WidgetDraft } from '../widgets/WidgetEditor';
-import { WIDGET_BY_TYPE, spanClass } from '../widgets/registry';
+import { WIDGET_BY_TYPE, isIncomeWidget, spanClass } from '../widgets/registry';
 import * as W from '../widgets/widgets';
 
 const COMPONENTS: Record<string, FC<W.WidgetProps>> = {
@@ -34,7 +35,7 @@ export function WidgetCard({ w, edit, dragging, onEdit, onDelete, dragProps }: {
             <IconButton label="Remove widget" size="sm" onClick={onDelete} className="hover:text-neg"><Trash2 size={16} /></IconButton>
           </div>
         )}
-        {!bare && <SectionTitle title={w.title || meta.label} />}
+        {!bare && <SectionTitle title={w.title || (w.type === 'cash_flow' && !getShowIncome() ? 'Spending by month' : meta.label)} />}
         <div className={cx(edit && 'pointer-events-none select-none')}><C config={w.config} /></div>
       </Card>
     </div>
@@ -96,7 +97,8 @@ export function Dashboard() {
     });
   };
 
-  const widgets = useMemo(() => active?.widgets ?? [], [active]);
+  const showIncome = useShowIncome();
+  const widgets = useMemo(() => (active?.widgets ?? []).filter((w) => showIncome || !isIncomeWidget(w)).map((w) => (showIncome || w.title !== 'Income vs. spending' ? w : { ...w, title: 'Spending by month' })), [active, showIncome]);
 
   if (!data) return <div className="space-y-4"><Skeleton className="h-10 w-72" /><div className="grid grid-cols-4 gap-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-32" />)}</div><Skeleton className="h-80" /></div>;
 

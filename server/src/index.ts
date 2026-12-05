@@ -10,7 +10,7 @@ const { app, ctx } = createApp(db, config);
 
 app.listen(config.port, () => {
   const mode = config.plaid.configured ? `Plaid ${config.plaid.env}` : 'demo mode';
-  console.log(`Ledger running at http://localhost:${config.port}  [${mode}]`);
+  console.log(`Finance Pro running at http://localhost:${config.port}  [${mode}]`);
   const lan = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal);
   for (const i of lan) console.log(`On your phone (same Wi-Fi): http://${i!.address}:${config.port}`);
   if (!config.plaidEnabled) console.log('Plaid is switched off. Set PLAID_ENABLED=true plus your keys in .env to turn on bank sign-in.');

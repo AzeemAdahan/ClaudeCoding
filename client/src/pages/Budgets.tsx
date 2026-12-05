@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useShowIncome } from '../lib/store';
 import { ChevronLeft, ChevronRight, PiggyBank, Plus, Repeat, Wand2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useApi, useBudgets } from '../lib/hooks';
@@ -14,6 +15,7 @@ const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${Str
 interface Suggestion { category_id: number; name: string; color: string; icon: string; total: number; suggested: number }
 
 export function Budgets() {
+  const showIncome = useShowIncome();
   const [month, setMonth] = useState(thisMonth());
   const { data } = useBudgets(month);
   const [modal, setModal] = useState<{ category_id: number | null; amount: string; locked: boolean } | null>(null);
@@ -58,7 +60,7 @@ export function Budgets() {
                 <div className="h-2.5 rounded-full bg-on-pill/20 overflow-hidden"><div className="h-full rounded-full bg-on-pill transition-[width] duration-700" style={{ width: `${Math.min(1, pctUsed) * 100}%` }} /></div>
                 {current && <span className="absolute -top-1 -bottom-1 w-0.5 bg-on-pill/60 rounded-full" style={{ left: `${(dayOfMonth / daysInMonth) * 100}%` }} title="Today" />}
               </div>
-              {planIncome > 0 && <p className="text-xs opacity-75 mt-3 num">{unallocated >= 0 ? `${money(unallocated, { whole: true })} of your ${money(planIncome, { whole: true })} income is not budgeted yet.` : `You budgeted ${money(-unallocated, { whole: true })} more than your income.`}</p>}
+              {showIncome && planIncome > 0 && <p className="text-xs opacity-75 mt-3 num">{unallocated >= 0 ? `${money(unallocated, { whole: true })} of your ${money(planIncome, { whole: true })} income is not budgeted yet.` : `You budgeted ${money(-unallocated, { whole: true })} more than your income.`}</p>}
             </div>
           )}
 

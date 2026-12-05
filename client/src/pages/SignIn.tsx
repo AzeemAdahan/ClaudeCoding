@@ -52,7 +52,7 @@ function PlaidSignIn() {
     fetchToken: async () => (await api.post<{ link_token: string }>('/auth/link-token')).link_token,
     onSuccess: async (pt) => {
       const r = await signInWithPlaid(pt);
-      toast.success(r.created ? 'Welcome to Ledger. Pulling in your accounts…' : 'Welcome back.');
+      toast.success(r.created ? 'Welcome to Finance Pro. Pulling in your accounts…' : 'Welcome back.');
       await qc.invalidateQueries();
     },
   });
@@ -98,7 +98,7 @@ export function SignIn({ config }: { config: AppConfig }) {
       <section className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white" style={{ background: 'linear-gradient(145deg,#12281d 0%,#1c3a2b 50%,#2c5a40 100%)' }}>
         <div className="absolute -top-32 -right-32 size-[28rem] rounded-full bg-emerald-300/10 blur-3xl" />
         <div className="absolute -bottom-40 -left-24 size-[26rem] rounded-full bg-lime-200/10 blur-3xl" />
-        <div className="relative flex items-center gap-2.5"><Logo size={36} /><span className="text-xl font-semibold tracking-tight">Ledger</span></div>
+        <div className="relative flex items-center gap-2.5"><Logo size={36} /><span className="text-xl font-semibold tracking-tight">Finance Pro</span></div>
         <div className="relative my-10"><Preview /></div>
         <div className="relative">
           <h2 className="text-3xl font-semibold tracking-tight leading-tight max-w-md">A calm plan for your money. Entirely yours.</h2>
@@ -112,7 +112,7 @@ export function SignIn({ config }: { config: AppConfig }) {
 
       <section className="flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-sm anim-up">
-          <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold tracking-tight">Ledger</span></div>
+          <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold tracking-tight">Finance Pro</span></div>
           <h1 className="text-[30px] font-semibold tracking-tight">{setup ? 'Make it yours' : 'Welcome back'}</h1>
           <p className="text-muted mt-2 text-[15px] leading-relaxed">
             {setup ? (LOCAL ? 'Pick a passcode. Everything stays on this iPhone, and no bank connection is needed.' : 'Pick a passcode. Everything stays on your server, and no bank connection is needed.') : 'Enter your passcode to unlock your money.'}
@@ -125,14 +125,14 @@ export function SignIn({ config }: { config: AppConfig }) {
                 <Input autoFocus={!setup} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={setup ? 'At least 6 characters' : 'Passcode'} autoComplete={setup ? 'new-password' : 'current-password'} />
               </Field>
               {setup && <Field label="Confirm passcode" error={error}><Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" /></Field>}
-              <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} icon={<Lock size={16} />}>{setup ? 'Create my Ledger' : 'Unlock'}</Button>
+              <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} icon={<Lock size={16} />}>{setup ? 'Create my account' : 'Unlock'}</Button>
             </form>
           )}
 
           {config.plaidEnabled && (
             <div className="mt-3"><PlaidSignIn /></div>
           )}
-          {plaidOwnerOnly && !config.plaidEnabled && <Callout tone="warn" className="mt-6">This Ledger was created with bank sign-in, which is switched off. Turn on PLAID_ENABLED to get back in.</Callout>}
+          {plaidOwnerOnly && !config.plaidEnabled && <Callout tone="warn" className="mt-6">This Finance Pro was created with bank sign-in, which is switched off. Turn on PLAID_ENABLED to get back in.</Callout>}
 
           {config.demoEnabled && (
             <>

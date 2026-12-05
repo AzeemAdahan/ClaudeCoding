@@ -35,7 +35,7 @@ export function Goals() {
     <div>
       <PageHeader title="Goals" sub="Save for the things that matter, and see how you're tracking." actions={<Button variant="primary" size="sm" icon={<Plus size={15} />} onClick={() => setEditing('new')}>New goal</Button>} />
       {!data ? <Skeleton className="h-64" /> : active.length === 0 ? (
-        <Card><EmptyState icon={<Target />} title="No goals yet" body="An emergency fund, a trip, a new laptop. Set a target and a date and Ledger shows what to save each month." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Create a goal</Button>} /></Card>
+        <Card><EmptyState icon={<Target />} title="No goals yet" body="An emergency fund, a trip, a new laptop. Set a target and a date and Finance Pro shows what to save each month." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Create a goal</Button>} /></Card>
       ) : (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
           {active.map((g, i) => (
@@ -97,7 +97,7 @@ function GoalModal({ target, onClose }: { target: Goal | 'new' | null; onClose: 
           <Field label="Target amount"><MoneyInput value={amount} onChange={setAmount} placeholder="5,000" /></Field>
           {!goal ? <Field label="Already saved"><MoneyInput value={saved} onChange={setSaved} placeholder="0" /></Field> : <Field label="Target date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
         </div>
-        {!goal && <Field label="Target date" hint="Optional. Ledger works out how much to save each month."><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
+        {!goal && <Field label="Target date" hint="Optional. Finance Pro works out how much to save each month."><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>}
         <Field label="Color"><ColorPicker value={color} onChange={setColor} /></Field>
         <Field label="Icon"><div className="flex flex-wrap gap-1.5">{['target', 'plane', 'laptop', 'home', 'car', 'shield', 'gift', 'piggy-bank', 'heart', 'graduation-cap', 'palm', 'gem', 'bike', 'camera'].filter((i) => ICON_CHOICES.includes(i)).map((i) => (
           <button key={i} type="button" onClick={() => setIcon(i)} aria-label={i} className={cx('size-9 rounded-lg grid place-items-center border transition-colors', icon === i ? 'border-brand bg-brand-soft text-brand' : 'border-line text-muted hover:bg-surface-2')}><Icon name={i} size={17} /></button>))}</div></Field>

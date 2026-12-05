@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
-import { closeQuickAdd, openScan, useUi } from '../lib/store';
+import { closeQuickAdd, openScan, useShowIncome, useUi } from '../lib/store';
 import { addDaysISO, currencySymbol, todayISO, toCents } from '../lib/format';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import type { TxList, Trip } from '../lib/types';
@@ -14,6 +14,7 @@ type Kind = 'expense' | 'income' | 'transfer';
 /** The fast path: big amount, a merchant, a category chip, done. Opens from the + button or the N key. */
 export function QuickAdd() {
   const { quickAdd } = useUi();
+  const showIncome = useShowIncome();
   const open = quickAdd !== null;
   const { data: accts } = useAccounts();
   const { data: cats } = useCategories();
@@ -37,7 +38,7 @@ export function QuickAdd() {
 
   useEffect(() => {
     if (!open) return;
-    setKind(quickAdd?.kind ?? 'expense'); setAmount(''); setName(''); setCat(null); setTouchedCat(false); setDate(todayISO()); setNotes(''); setTo('');
+    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setName(''); setCat(null); setTouchedCat(false); setDate(todayISO()); setNotes(''); setTo('');
     const last = Number(localStorage.getItem('ledger-last-account'));
     const list = accts?.accounts ?? [];
     setAccount(list.find((a) => a.id === last)?.id ?? list.find((a) => a.type === 'credit')?.id ?? list.find((a) => a.type === 'checking')?.id ?? list[0]?.id ?? '');
@@ -83,7 +84,7 @@ export function QuickAdd() {
     <Modal open={open} onClose={closeQuickAdd} title="New transaction" size="sm">
       <button type="button" onClick={openScan} className="press w-full mb-4 flex items-center gap-3 rounded-2xl bg-brand-soft px-4 py-3 text-left"><span className="size-9 rounded-full bg-surface grid place-items-center text-brand"><ScanText size={17} /></span><span className="flex-1"><span className="block text-sm font-semibold">Scan a screenshot</span><span className="block text-xs text-muted">Bank alert, Wallet banner or receipt</span></span><ArrowRight size={16} className="text-subtle" /></button>
       <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="space-y-4">
-        <Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfer' }]} />
+        <Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Expense' }, ...(showIncome ? [{ value: 'income' as const, label: 'Income' }] : []), { value: 'transfer', label: 'Transfer' }]} />
         <div className="text-center py-1">
           <div className="inline-flex items-baseline gap-1">
             <span className="text-3xl text-subtle font-medium">{currencySymbol()}</span>

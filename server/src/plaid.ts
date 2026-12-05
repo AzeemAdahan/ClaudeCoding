@@ -67,7 +67,7 @@ export function createPlaidClient(cfg: Config['plaid']): PlaidClient {
   return {
     async createLinkToken({ userId, accessToken }) {
       const body: Record<string, unknown> = {
-        client_name: 'Ledger',
+        client_name: 'Finance Pro',
         language: 'en',
         country_codes: cfg.countryCodes,
         user: { client_user_id: userId },

@@ -2,7 +2,7 @@
   "name": "@ledger/local",
   "private": true,
   "type": "module",
-  "description": "Runs the Ledger server code inside the browser (SQLite via WebAssembly, saved in IndexedDB) so the app works with no server at all.",
+  "description": "Runs the Finance Pro server code inside the browser (SQLite via WebAssembly, saved in IndexedDB) so the app works with no server at all.",
   "scripts": {
     "build": "node build.mjs",
     "test": "node test/run.mjs"

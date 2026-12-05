@@ -25,6 +25,7 @@ import { Tools } from './pages/Tools';
 import { Trips, TripDetailPage } from './pages/Trips';
 import { Onboarding } from './components/Onboarding';
 import { CaptureLink } from './pages/CaptureLink';
+import { More } from './pages/More';
 
 function Gate() {
   const { data, isLoading, error } = useSession();
@@ -37,7 +38,7 @@ function Gate() {
   useEffect(() => { if (data?.user) setCurrency(data.user.currency); }, [data?.user]);
 
   if (isLoading) return <div className="min-h-dvh grid place-items-center"><Skeleton className="h-10 w-40" /></div>;
-  if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">{LOCAL ? 'Ledger could not start on this device. Close the app and open it again.' : "Can't reach the Ledger server. Is it running?"}</div>;
+  if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">{LOCAL ? 'Finance Pro could not start on this device. Close the app and open it again.' : "Can't reach the Finance Pro server. Is it running?"}</div>;
   if (!data.user) return <SignIn config={data.config} />;
   if (data.user.onboarded === 0) return <Onboarding />;
   return (
@@ -49,6 +50,7 @@ function Gate() {
         <Route path="forecast" element={<Forecast />} />
         <Route path="people" element={<People />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="more" element={<More />} />
         <Route path="capture" element={<CaptureLink />} />
         <Route path="trips" element={<Trips />} />
         <Route path="trips/:id" element={<TripDetailPage />} />

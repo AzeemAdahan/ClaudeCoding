@@ -1,4 +1,4 @@
-# Publishes the phone-only version of Ledger to GitHub Pages (free, https, always on).
+# Publishes the phone-only version of Finance Pro to GitHub Pages (free, https, always on).
 # One time: repo Settings > Pages > Build and deployment > Source: GitHub Actions.
 name: Publish the phone app
 

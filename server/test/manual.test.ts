@@ -316,6 +316,56 @@ test('screenshot capture matches a named card, reads the date and dedupes', asyn
   assert.equal((await api('/transactions/capture', { body: { text: 'no money in this one' } })).status, 400);
 });
 
+test('one screenshot with many transactions files every one', async () => {
+  const list = [
+    'Recent activity', 'Dec 4', "Blue Cafe  -$8.40", "Corner Market  -$54.12", 'Dec 3', 'Streamly  -$15.49', 'Payroll deposit  +$2,500.00', 'Available balance $4,100.00',
+  ].join('\n');
+  const r = await api('/transactions/capture-many', { body: { text: list } });
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.json.items.length, 4, 'the balance line is not a purchase');
+  const by = (m: string) => r.json.items.find((i: any) => i.merchant.toLowerCase().includes(m));
+  assert.equal(by('blue cafe').amount, -8.4);
+  assert.equal(by('blue cafe').merchant, 'Blue Cafe', 'no stray dash from the minus sign');
+  assert.match(by('blue cafe').date, /-12-04$/);
+  assert.match(by('streamly').date, /-12-03$/);
+  assert.equal(by('payroll').amount, 2500, 'a deposit stays money in');
+
+  // With income hidden, deposits are skipped instead of filed
+  const hide = await api('/transactions/capture-many', { body: { text: 'Fresh Bakery  -$6.00\nPayroll deposit  +$900.00', skip_income: true } });
+  assert.equal(hide.json.items.length, 1);
+  assert.equal(hide.json.skipped_income, 1);
+
+  // Wallet style: merchant and amount, then small print with the day underneath
+  const wallet = await api('/transactions/capture-many', { body: { text: 'Noodle House $23.50\nFood & Drink · Today\nBookshop $12.00\nShopping · Yesterday' } });
+  assert.equal(wallet.json.items.length, 2);
+  assert.equal(wallet.json.items[0].merchant.toLowerCase(), 'noodle house');
+  assert.notEqual(wallet.json.items[0].date, wallet.json.items[1].date);
+
+  // Stacked notification banners, each naming its own card
+  const banners = await api('/transactions/capture-many', { body: { text: 'Chase now\nYou made a $31.20 transaction with Pet Supply\nAmex Gold 2m ago\nA charge of $8.75 was made at Juice Bar on your card ending 1005' } });
+  assert.equal(banners.json.items.length, 2);
+  assert.equal(banners.json.items[0].merchant, 'Pet Supply');
+  assert.equal(banners.json.items[1].account, 'Amex Gold');
+
+  // The same screenshot twice adds nothing new, and two identical coffees in one shot both count
+  const twin = await api('/transactions/capture-many', { body: { text: 'Twin Coffee  -$4.50\nTwin Coffee  -$4.50' } });
+  assert.equal(twin.json.items.filter((i: any) => !i.duplicate).length, 2);
+  const twinAgain = await api('/transactions/capture-many', { body: { text: 'Twin Coffee  -$4.50\nTwin Coffee  -$4.50' } });
+  assert.ok(twinAgain.json.items.every((i: any) => i.duplicate));
+
+  // One amount behaves like before
+  const one = await api('/transactions/capture-many', { body: { text: 'Amex Gold Card\nSolo Diner\n$19.00\nDec 4' } });
+  assert.equal(one.json.items.length, 1);
+  assert.equal(one.json.items[0].account, 'Amex Gold');
+  assert.equal((await api('/transactions/capture-many', { body: { text: 'nothing to see here' } })).status, 400);
+
+  // Hiding income removes deposits from the list but keeps spending and refunds in expense categories
+  const all = (await api('/transactions?limit=500')).json;
+  const noInc = (await api('/transactions?limit=500&no_income=1')).json;
+  assert.ok(all.items.some((t: any) => t.kind === 'income'));
+  assert.ok(noInc.items.length > 0 && noInc.items.every((t: any) => t.kind !== 'income'));
+});
+
 test('trips: budget lines, spending, auto filing of captures', async () => {
   const t = (await api('/trips', { body: { name: 'Lisbon', start_date: day(1), end_date: day(-4), travelers: 2 } })).json;
   assert.equal((await api('/trips', { body: { name: 'Bad', start_date: day(-4), end_date: day(1) } })).status, 400);

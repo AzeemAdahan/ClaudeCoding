@@ -6,7 +6,7 @@ import { uid } from '../auth.js';
 import { HttpError, id, parse } from '../util.js';
 import { KIND } from '../sql.js';
 import { guessTripCat } from '../trips.js';
-import { captureTransaction } from './capture.js';
+import { captureMany, captureTransaction } from './capture.js';
 import { cleanMerchant, loadRules, matchRule } from '../categories.js';
 import type { Ctx } from '../sync.js';
 
@@ -18,7 +18,7 @@ const filterSchema = z.object({
   min: z.coerce.number().int().optional(), max: z.coerce.number().int().optional(), tag: z.string().optional(),
   sort: z.enum(['date', 'amount', 'merchant']).optional(), dir: z.enum(['asc', 'desc']).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).optional(),
-  pending: z.string().optional(), excluded: z.string().optional(), review: z.string().optional(),
+  pending: z.string().optional(), excluded: z.string().optional(), review: z.string().optional(), no_income: z.string().optional(),
 });
 
 function buildWhere(req: Request) {
@@ -40,6 +40,7 @@ function buildWhere(req: Request) {
   if (f.pending === '1') where.push('t.pending = 1');
   if (f.excluded === '1') where.push('t.excluded = 1');
   if (f.review === '1') where.push('t.needs_review = 1');
+  if (f.no_income === '1') where.push(`${KIND} <> 'income'`);
   return { where: where.join(' and '), params, f };
 }
 
@@ -72,7 +73,7 @@ export function transactionsRouter({ db }: Ctx) {
     const header = ['Date', 'Merchant', 'Description', 'Amount', 'Category', 'Account', 'Notes', 'Tags'];
     const body = rows.map((t) => [t.date, t.merchant, t.name, (t.amount / 100).toFixed(2), t.category_name ?? '', t.account_name, t.notes, t.tags].map(csvCell).join(','));
     res.setHeader('content-type', 'text/csv; charset=utf-8');
-    res.setHeader('content-disposition', 'attachment; filename="ledger-transactions.csv"');
+    res.setHeader('content-disposition', 'attachment; filename="finance-pro-transactions.csv"');
     res.send([header.join(','), ...body].join('\n'));
   });
 
@@ -112,6 +113,15 @@ export function transactionsRouter({ db }: Ctx) {
     const u = get<any>(db, 'select id, capture_account_id from users where id=?', userId);
     const out = captureTransaction(db, u, b as Record<string, unknown>, 'screenshot');
     res.status(out.duplicate ? 200 : 201).json(out);
+  });
+
+  /** A screenshot can hold many transactions (an activity list, stacked banners). File every one. */
+  r.post('/capture-many', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({ text: z.string().min(3).max(12000), taken_at: z.string().max(40).optional(), skip_income: z.boolean().optional() }), req.body);
+    const u = get<any>(db, 'select id, capture_account_id from users where id=?', userId);
+    const out = tx(db, () => captureMany(db, u, b));
+    res.status(201).json(out);
   });
 
   /** Move money between two accounts. Recorded as a pair of transfer transactions so it never counts as spending or income. */

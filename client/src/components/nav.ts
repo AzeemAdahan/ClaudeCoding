@@ -1,26 +1,29 @@
-import { Plane, ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Landmark, LayoutGrid, LineChart, PiggyBank, Repeat, Tags, Target, TrendingDown, Users } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, Calculator, CalendarCheck, Landmark, LayoutGrid, LineChart, PiggyBank, Plane, Repeat, Tags, Target, TrendingDown, Users } from 'lucide-react';
 
-export const NAV = [
-  { group: 'Today', items: [
-    { to: '/', label: 'Plan', icon: CalendarCheck, end: true },
-    { to: '/dashboard', label: 'Dashboards', icon: LayoutGrid },
-  ] },
+export interface NavItem { to: string; label: string; desc: string; icon: typeof Plane; end?: boolean; needsIncome?: boolean }
+
+/** Plain names with a one line hint, grouped by what you are trying to do. */
+export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Money', items: [
-    { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-    { to: '/accounts', label: 'Accounts', icon: Landmark },
-    { to: '/budgets', label: 'Budgets', icon: PiggyBank },
-    { to: '/recurring', label: 'Bills & subscriptions', icon: Repeat },
+    { to: '/', label: 'Plan', desc: 'Your day, bills due and what is safe to spend', icon: CalendarCheck, end: true },
+    { to: '/transactions', label: 'Activity', desc: 'Every purchase, searchable', icon: ArrowLeftRight },
+    { to: '/budgets', label: 'Budgets', desc: 'Monthly limits for each category', icon: PiggyBank },
+    { to: '/accounts', label: 'Cards and accounts', desc: 'Amex Gold, checking, cash and more', icon: Landmark },
   ] },
-  { group: 'Grow', items: [
-    { to: '/goals', label: 'Goals', icon: Target },
-    { to: '/trips', label: 'Trips', icon: Plane },
-    { to: '/debts', label: 'Debt payoff', icon: TrendingDown },
-    { to: '/forecast', label: 'Cash forecast', icon: LineChart },
-    { to: '/reports', label: 'Reports', icon: BarChart3 },
+  { group: 'Plan ahead', items: [
+    { to: '/trips', label: 'Trips', desc: 'Budget a vacation and watch it', icon: Plane },
+    { to: '/recurring', label: 'Bills and subscriptions', desc: 'What renews and when', icon: Repeat },
+    { to: '/goals', label: 'Goals', desc: 'Save toward something', icon: Target },
+    { to: '/debts', label: 'Debt payoff', desc: 'Get to zero faster', icon: TrendingDown },
+    { to: '/forecast', label: 'Cash forecast', desc: 'Where your checking balance is heading', icon: LineChart, needsIncome: true },
   ] },
-  { group: 'Extras', items: [
-    { to: '/tools', label: 'Calculators', icon: Calculator },
-    { to: '/people', label: 'Shared & IOUs', icon: Users },
-    { to: '/categories', label: 'Categories & rules', icon: Tags },
+  { group: 'Insights', items: [
+    { to: '/reports', label: 'Reports', desc: 'Where the money went', icon: BarChart3 },
+    { to: '/dashboard', label: 'Dashboards', desc: 'Build your own views', icon: LayoutGrid },
   ] },
-] as const;
+  { group: 'Tools', items: [
+    { to: '/people', label: 'Split and IOUs', desc: 'Who owes whom', icon: Users },
+    { to: '/tools', label: 'Calculators', desc: 'Loans, savings, emergency fund', icon: Calculator },
+    { to: '/categories', label: 'Categories and rules', desc: 'Sort spending automatically', icon: Tags },
+  ] },
+];

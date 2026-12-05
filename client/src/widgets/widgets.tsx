@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useShowIncome } from '../lib/store';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis, Layer } from 'recharts';
 import { ArrowRight, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApi, useBudgets, useGoals, useRecurring, useUpcoming, useAccounts, usePlan, useInsights, useForecast } from '../lib/hooks';
@@ -79,14 +80,15 @@ export function NetWorthWidget({ config }: WidgetProps) {
 
 /* ---------------- Income vs spending ---------------- */
 export function CashFlowWidget({ config }: WidgetProps) {
+  const showIncome = useShowIncome();
   const { data } = useApi<{ months: { month: string; income: number; spending: number; net: number }[] }>('/analytics/cashflow', { range: config.range || 'last_6m' });
   if (!data) return <Loading h="h-64" />;
   const tin = data.months.reduce((s, m) => s + m.income, 0), tout = data.months.reduce((s, m) => s + m.spending, 0);
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <Legend items={[{ label: 'Income', color: 'var(--s1)' }, { label: 'Spending', color: 'var(--s2)' }]} />
-        <p className="text-[13px] text-muted">Net <span className={cx('num font-semibold', tin - tout >= 0 ? 'text-pos' : 'text-neg')}>{money(tin - tout, { sign: true, whole: true })}</span></p>
+        {showIncome ? <Legend items={[{ label: 'Income', color: 'var(--s1)' }, { label: 'Spending', color: 'var(--s2)' }]} /> : <Legend items={[{ label: 'Spending', color: 'var(--s2)' }]} />}
+        {showIncome ? <p className="text-[13px] text-muted">Net <span className={cx('num font-semibold', tin - tout >= 0 ? 'text-pos' : 'text-neg')}>{money(tin - tout, { sign: true, whole: true })}</span></p> : <p className="text-[13px] text-muted">Total <span className="num font-semibold text-ink">{money(tout, { whole: true })}</span></p>}
       </div>
       <div style={{ height: CHART_H }}>
         <ResponsiveContainer>
@@ -96,10 +98,10 @@ export function CashFlowWidget({ config }: WidgetProps) {
             <YAxis {...AXIS} width={52} tickFormatter={compactTick} />
             <Tooltip cursor={{ fill: 'var(--surface-2)', opacity: 0.6 }} content={({ active, payload }) => active && payload?.length ? (
               <TipBox title={fmtMonth(payload[0].payload.month, true)} rows={[
-                { label: 'Income', value: money(payload[0].payload.income, { whole: true }), color: 'var(--s1)' },
+                ...(showIncome ? [{ label: 'Income', value: money(payload[0].payload.income, { whole: true }), color: 'var(--s1)' }] : []),
                 { label: 'Spending', value: money(payload[0].payload.spending, { whole: true }), color: 'var(--s2)' },
-                { label: 'Net', value: money(payload[0].payload.net, { sign: true, whole: true }) }]} />) : null} />
-            <Bar dataKey="income" fill="var(--s1)" radius={[4, 4, 0, 0]} maxBarSize={28} stroke="var(--surface-ring)" strokeWidth={0} />
+                ...(showIncome ? [{ label: 'Net', value: money(payload[0].payload.net, { sign: true, whole: true }) }] : [])]} />) : null} />
+            {showIncome && <Bar dataKey="income" fill="var(--s1)" radius={[4, 4, 0, 0]} maxBarSize={28} stroke="var(--surface-ring)" strokeWidth={0} />}
             <Bar dataKey="spending" fill="var(--s2)" radius={[4, 4, 0, 0]} maxBarSize={28} />
           </BarChart>
         </ResponsiveContainer>
@@ -240,7 +242,7 @@ export function SubscriptionsWidget({ config }: WidgetProps) {
   const { data } = useRecurring();
   if (!data) return <Loading h="h-56" />;
   const subs = data.items.filter((r) => r.kind === 'subscription' && r.status === 'active').sort((a, b) => a.monthly - b.monthly);
-  if (!subs.length) return <EmptyState icon={<Repeat />} title="No subscriptions found" body="Ledger spots repeating charges automatically as transactions sync." />;
+  if (!subs.length) return <EmptyState icon={<Repeat />} title="No subscriptions found" body="Finance Pro spots repeating charges automatically as transactions sync." />;
   return (
     <div>
       <div className="flex items-end gap-6 mb-4">
@@ -275,7 +277,8 @@ export function TxRow({ t, onClick }: { t: Tx; onClick?: () => void }) {
   );
 }
 export function RecentTransactionsWidget({ config }: WidgetProps) {
-  const { data } = useApi<TxList>('/transactions', { limit: config.limit || 8 });
+  const showIncome = useShowIncome();
+  const { data } = useApi<TxList>('/transactions', { limit: config.limit || 8, no_income: showIncome ? '' : '1' });
   if (!data) return <Loading h="h-64" />;
   if (!data.items.length) return <EmptyState icon={<Icon name="arrow-left-right" />} title="No transactions yet" />;
   return (

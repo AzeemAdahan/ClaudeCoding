@@ -92,7 +92,7 @@ export function recurringRouter({ db }: Ctx) {
     const rule: Record<string, string> = { weekly: 'FREQ=WEEKLY', biweekly: 'FREQ=WEEKLY;INTERVAL=2', monthly: 'FREQ=MONTHLY', quarterly: 'FREQ=MONTHLY;INTERVAL=3', yearly: 'FREQ=YEARLY' };
     const esc = (s: string) => s.replace(/[,;]/g, (c) => '\\' + c);
     const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ledger//Bills//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Ledger bills'];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Finance Pro//Bills//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Finance Pro bills'];
     for (const x of rows) {
       const amt = (Math.abs(x.amount) / 100).toFixed(2);
       lines.push('BEGIN:VEVENT', `UID:ledger-${x.id}@ledger`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${x.next_due.replace(/-/g, '')}`, `RRULE:${rule[x.frequency]}`,
@@ -100,7 +100,7 @@ export function recurringRouter({ db }: Ctx) {
     }
     lines.push('END:VCALENDAR');
     res.setHeader('content-type', 'text/calendar; charset=utf-8');
-    res.setHeader('content-disposition', 'attachment; filename="ledger-bills.ics"');
+    res.setHeader('content-disposition', 'attachment; filename="finance-pro-bills.ics"');
     res.send(lines.join('\r\n'));
   });
 

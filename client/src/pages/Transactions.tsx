@@ -10,7 +10,7 @@ import type { Category, Tx, TxList } from '../lib/types';
 import { AccountSelect, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
 import { Avatar, Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
-import { openQuickAdd, openScan } from '../lib/store';
+import { openQuickAdd, openScan, useShowIncome } from '../lib/store';
 
 const PAGE = 50;
 type KindFilter = '' | 'expense' | 'income' | 'transfer';
@@ -39,7 +39,8 @@ export function Transactions() {
   useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); }, [sp]);
   useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, account, category, kind, range, sort, dir, review]);
 
-  const filters = { q: dq, account_id: account, category_id: category, kind, ...rangeDates(range), sort, dir, review: review ? '1' : '' };
+  const showIncome = useShowIncome();
+  const filters = { q: dq, account_id: account, category_id: category, kind, ...rangeDates(range), sort, dir, review: review ? '1' : '', no_income: showIncome ? '' : '1' };
   const { data, isFetching } = useApi<TxList>('/transactions', { ...filters, limit: PAGE, offset: page * PAGE });
 
   const groups = useMemo(() => {
@@ -66,7 +67,7 @@ export function Transactions() {
         actions={<>
           <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan</Button>
           <Button size="sm" icon={<FileUp size={15} />} onClick={() => setImporting(true)}>Import CSV</Button>
-          <Button size="sm" icon={<ArrowDownToLine size={15} />} onClick={() => downloadApi(exportPath, 'ledger-transactions.csv')}>Export</Button>
+          <Button size="sm" icon={<ArrowDownToLine size={15} />} onClick={() => downloadApi(exportPath, 'finance-pro-transactions.csv')}>Export</Button>
           <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => openQuickAdd()}>Add</Button>
         </>} />
 
@@ -85,14 +86,14 @@ export function Transactions() {
             <option value="">All categories</option><option value="none">Uncategorized</option>
             {(cats ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
-          <Segmented size="sm" value={kind} onChange={setKind} options={[{ value: '', label: 'All' }, { value: 'expense', label: 'Spending' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfers' }]} />
+          <Segmented size="sm" value={kind} onChange={setKind} options={[{ value: '', label: 'All' }, { value: 'expense', label: 'Spending' }, ...(showIncome ? [{ value: 'income' as const, label: 'Income' }] : []), { value: 'transfer', label: 'Transfers' }]} />
           {filtered && <button onClick={() => { setQ(''); setAccount(''); setCategory(''); setKind(''); if (review) { sp.delete('review'); sp.delete('q'); setSp(sp, { replace: true }); setReview(false); } }} className="text-[13px] text-brand font-medium hover:underline">Clear</button>}
         </div>
         {data && (
           <div className="px-4 py-2.5 border-t border-line bg-surface-2/50 flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] text-muted rounded-b-card">
-            <span>Income <b className="num text-pos font-semibold">{money(data.income, { whole: true })}</b></span>
+            {showIncome && <span>Income <b className="num text-pos font-semibold">{money(data.income, { whole: true })}</b></span>}
             <span>Spending <b className="num text-ink font-semibold">{money(data.spending, { whole: true })}</b></span>
-            <span>Net <b className={cx('num font-semibold', data.income - data.spending >= 0 ? 'text-pos' : 'text-neg')}>{money(data.income - data.spending, { sign: true, whole: true })}</b></span>
+            {showIncome && <span>Net <b className={cx('num font-semibold', data.income - data.spending >= 0 ? 'text-pos' : 'text-neg')}>{money(data.income - data.spending, { sign: true, whole: true })}</b></span>}
             <span className="ml-auto flex items-center gap-1">Sort
               <button className="font-medium text-ink hover:text-brand" onClick={() => { if (sort === 'date') { setSort('amount'); setDir('asc'); } else { setSort('date'); setDir('desc'); } }}>{sort === 'date' ? 'Date' : 'Amount'}</button>
               <button className="text-ink hover:text-brand" aria-label="Toggle sort direction" onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>{dir === 'asc' ? '↑' : '↓'}</button>
@@ -245,6 +246,7 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
 /* ---------- Manual entry ---------- */
 function TxForm({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: accts } = useAccounts();
+  const showIncome = useShowIncome();
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [date, setDate] = useState(todayISO());
   const [name, setName] = useState('');
@@ -259,7 +261,7 @@ function TxForm({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal open={open} onClose={onClose} title="Add transaction" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!valid} loading={add.isPending} onClick={() => add.mutate()}>Add transaction</Button></>}>
       <div className="space-y-4">
-        <Segmented value={type} onChange={setType} options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }]} />
+        {showIncome && <Segmented value={type} onChange={setType} options={[{ value: 'expense', label: 'Expense' }, { value: 'income', label: 'Income' }]} />}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Amount"><MoneyInput value={amount} onChange={setAmount} placeholder="0.00" autoFocus /></Field>
           <Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>

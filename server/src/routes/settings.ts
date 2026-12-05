@@ -83,7 +83,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
 
   /** Everything you own, as one JSON file. */
   r.get('/export', (req, res) => {
-    res.setHeader('content-disposition', 'attachment; filename="ledger-backup.json"');
+    res.setHeader('content-disposition', 'attachment; filename="finance-pro-backup.json"');
     res.json(exportData(uid(req)));
   });
 

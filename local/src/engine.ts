@@ -1,4 +1,4 @@
-// The whole Ledger server, running in the browser. Requests never leave the device.
+// The whole Finance Pro server, running in the browser. Requests never leave the device.
 import initSqlJs from 'sql.js/dist/sql-wasm-browser.js';
 import { useSqlJs } from './shims/sqlite';
 import { openDb, type DB } from '../../server/src/db';

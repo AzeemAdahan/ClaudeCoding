@@ -1,4 +1,4 @@
-# Ledger
+# Finance Pro
 
 A personal finance app you run yourself. Plan your days and your money in one place, track spending, income, bills and debt, and build your own dashboards. It works fully by hand, so no bank connection is needed. Think Rocket Money or Copilot, except the data lives on your server and nothing sits behind a paywall.
 
@@ -7,8 +7,10 @@ A personal finance app you run yourself. Plan your days and your money in one pl
 - **Your plan.** A home screen built around today: a week strip, top priorities with progress, a safe to spend number, and a checklist grouped by morning, afternoon and evening. Bills and paychecks show up as rows you can tick off, and ticking one records the transaction. Add daily habits, weekly money moves (a $50 transfer to a goal that actually adds to the goal), monthly chores, or one off tasks. Streaks count days you finished everything.
 - **Passcode sign in.** First run asks for a name and a passcode (6+ characters). That is it. A short setup wizard then collects accounts, your paycheck, a starter budget and one goal.
 - **Quick add.** The big plus button logs an expense, income or transfer in a few taps. Merchants you have used before remember their category.
-- **Capture from your iPhone.** Apple Pay taps and bank texts can post to Ledger through a Shortcut, then wait in a review inbox. See below.
-- **Scan a screenshot.** Upload or paste a screenshot of a bank alert, a Wallet banner or a receipt. Text is read on your device, then Ledger picks the card, amount, merchant and date and files it for review. Several at once works too.
+- **Capture from your iPhone.** Apple Pay taps and bank texts can post to Finance Pro through a Shortcut, then wait in a review inbox. See below.
+- **Easy navigation.** Four tabs (Plan, Activity, Budgets, More) float at the bottom in an iOS style glass bar, with a big plus button beside them. Everything else lives on the More page, grouped and described in plain words, and every screen has a Back button.
+- **Expenses only, if you like.** Settings has a Show income switch, off by default. With it off, income disappears from lists, totals, reports, dashboards and forecasts, and scanned deposits are skipped.
+- **Scan a screenshot.** Upload or paste a screenshot of a bank alert, a Wallet banner or a receipt. Text is read on your device, then Finance Pro picks the card, amount, merchant and date and files it for review. A screenshot with many transactions, like a bank activity list or a stack of banners, files every one of them, and you can undo any. Several screenshots at once works too.
 - **Trips.** Budget a trip like Spain by category (flights, lodging, food and so on), see left to spend, per person and per day, and have expenses file themselves into the trip you are on.
 - **Named cards.** Add cards as Amex Gold, Amex Platinum, Chase Sapphire and so on, with the last four digits so captures land on the right one.
 - **Budgets by hand.** Monthly limits per category, optional rollover (unused money carries over, overspending comes off), a Fill from history button that suggests limits from your last three months, and a left to budget line against your income.
@@ -31,7 +33,7 @@ npm install
 npm run dev        # API on :8787, app on :5173
 ```
 
-Open http://localhost:5173. Create your passcode to start with your own empty Ledger, or hit **Explore with demo data** for a year of made up transactions in a separate sandbox.
+Open http://localhost:5173. Create your passcode to start with your own empty Finance Pro, or hit **Explore with demo data** for a year of made up transactions in a separate sandbox.
 
 For a production style run:
 
@@ -42,13 +44,13 @@ npm start          # everything on http://localhost:8787
 
 ## On your iPhone, no computer needed
 
-There are two ways to run Ledger. The phone only version is the easy one.
+There are two ways to run Finance Pro. The phone only version is the easy one.
 
 **Phone only (free, no server).** The whole app runs inside Safari and saves to your iPhone. A GitHub Action publishes it to GitHub Pages, so you get a normal https link that is always on.
 
 1. One time, on github.com (works from your phone): open the repo, go to **Settings, then Pages**, and under Build and deployment set **Source** to **GitHub Actions**. Then open the **Actions** tab, pick **Publish the phone app**, and run it. When it finishes it shows your link, usually `https://<your-username>.github.io/<repo-name>/`.
 2. Open that link in Safari on your iPhone, tap Share, then **Add to Home Screen**.
-3. Open Ledger from the Home Screen. Pick a passcode and go.
+3. Open Finance Pro from the Home Screen. Pick a passcode and go.
 
 How it works: the real server code is bundled for the browser (`local/`), with SQLite compiled to WebAssembly and stored in the browser's IndexedDB. No request ever leaves your phone, and there is nothing to host except static files. Updates arrive on their own the next time you open the app online. Once installed it also works offline.
 
@@ -69,9 +71,9 @@ That works over plain HTTP on your home network, which is fine for demo data. Fo
 
 ## Capture from your iPhone
 
-iOS does not let any app read another app's notifications, so Ledger cannot watch the lock screen banner. What works is catching the same event before it becomes a banner. A Shortcuts automation fires on an Apple Pay tap or an incoming bank text and sends it to Ledger, and the transaction lands in a review inbox, already categorized by your rules.
+iOS does not let any app read another app's notifications, so Finance Pro cannot watch the lock screen banner. What works is catching the same event before it becomes a banner. A Shortcuts automation fires on an Apple Pay tap or an incoming bank text and sends it to Finance Pro, and the transaction lands in a review inbox, already categorized by your rules.
 
-1. In Ledger go to Settings, then Capture from your iPhone, and turn it on. Copy the key (it is shown once) and the URL.
+1. In Finance Pro go to Settings, then Capture from your iPhone, and turn it on. Copy the key (it is shown once) and the URL.
 2. The Setup steps button walks you through building the Shortcut: **Get Contents of URL**, POST, an `Authorization: Bearer <key>` header, and a JSON body with a `text` field set to the Shortcut Input.
 3. Add an automation of type **Transaction** (Apple Pay) or **Message** (bank texts) set to Run Immediately, and have it run that Shortcut.
 
@@ -79,13 +81,13 @@ The endpoint is `POST /api/capture`. It accepts `text` (a whole alert, parsed fo
 
 ### No automation? Use a screenshot
 
-Take a screenshot of the banner (or anything that shows a charge), then in Ledger tap the plus button, then **Scan a screenshot**. You can also paste an image with Ctrl or Cmd V. The reading happens in your browser with Tesseract, so the image never leaves your device. Only the extracted text goes to your server. If the text looks wrong you can edit it and retry. The OCR files (about 15 MB) are copied from `node_modules` by `client/scripts/copy-ocr.mjs` at build time and cached by the browser after the first scan.
+Take a screenshot of the banner (or anything that shows a charge), then in Finance Pro tap the plus button, then **Scan a screenshot**. You can also paste an image with Ctrl or Cmd V. The reading happens in your browser with Tesseract, so the image never leaves your device. Only the extracted text goes to your server. If the text looks wrong you can edit it and retry. The OCR files (about 15 MB) are copied from `node_modules` by `client/scripts/copy-ocr.mjs` at build time and cached by the browser after the first scan.
 
-**You need Ledger reachable from your phone.** On your home Wi-Fi that works over plain HTTP. Away from home it needs to be hosted on the internet over HTTPS (see Deploy).
+**You need Finance Pro reachable from your phone.** On your home Wi-Fi that works over plain HTTP. Away from home it needs to be hosted on the internet over HTTPS (see Deploy).
 
 ## Turn on real banks with Plaid
 
-Plaid is off by default and Ledger does not need it. Nothing talks to it and sign in is your passcode. To switch it on:
+Plaid is off by default and Finance Pro does not need it. Nothing talks to it and sign in is your passcode. To switch it on:
 
 1. Create a free account at https://dashboard.plaid.com and copy your client ID and secret.
 2. `cp .env.example .env`, fill in `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=sandbox`, and set `PLAID_ENABLED=true`.
@@ -109,7 +111,7 @@ By default `ALLOW_SIGNUPS=false`, which means the first person to link a bank ow
 
 ## Deploy
 
-To use Ledger away from home (and for iPhone capture) it needs to live somewhere with HTTPS. Here is the honest picture on free options, because the database is a SQLite file and needs a disk that survives restarts.
+To use Finance Pro away from home (and for iPhone capture) it needs to live somewhere with HTTPS. Here is the honest picture on free options, because the database is a SQLite file and needs a disk that survives restarts.
 
 - **Your own computer with Cloudflare Tunnel.** Free, no card, your data stays home. Run `npm run build && npm start`, then `cloudflared tunnel --url http://localhost:8787` for a quick public HTTPS address (a named tunnel gives you a fixed one). It only works while the computer is on and awake.
 - **Fly.io.** `fly.toml` is included, with a 1 GB volume at `/data`. It has a small free allowance but usually asks for a card, so check current pricing before you commit.

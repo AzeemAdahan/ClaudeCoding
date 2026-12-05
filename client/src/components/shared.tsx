@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useShowIncome } from '../lib/store';
 import { Search } from 'lucide-react';
 import { useAccounts, useCategories } from '../lib/hooks';
 import type { Category, Kind } from '../lib/types';
@@ -16,7 +17,8 @@ const KIND_LABEL: Record<Kind, string> = { expense: 'Spending', income: 'Income'
 /** Native select grouped by kind. Used where a compact control is enough. */
 export function CategorySelect({ value, onChange, allowNone = true, noneLabel = 'Uncategorized', kinds, compact, ...rest }: { value: number | null | ''; onChange: (v: number | null) => void; allowNone?: boolean; noneLabel?: string; kinds?: Kind[]; compact?: boolean } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'onChange'>) {
   const { data } = useCategories();
-  const groups = (['expense', 'income', 'transfer'] as Kind[]).filter((k) => !kinds || kinds.includes(k));
+  const showIncome = useShowIncome();
+  const groups = (['expense', 'income', 'transfer'] as Kind[]).filter((k) => (!kinds || kinds.includes(k)) && (showIncome || k !== 'income'));
   return (
     <Select compact={compact} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} {...rest}>
       {allowNone && <option value="">{noneLabel}</option>}
@@ -40,7 +42,8 @@ export function CategoryPicker({ open, onClose, onPick, title = 'Choose a catego
   const { data } = useCategories();
   const [q, setQ] = useState('');
   useEffect(() => { if (open) setQ(''); }, [open]);
-  const list = useMemo(() => (data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase())), [data, q]);
+  const showIncome = useShowIncome();
+  const list = useMemo(() => (data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase()) && (showIncome || c.kind !== 'income')), [data, q, showIncome]);
   return (
     <Modal open={open} onClose={onClose} title={title} size="sm">
       <div className="relative mb-3"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories" className="pl-9" /></div>

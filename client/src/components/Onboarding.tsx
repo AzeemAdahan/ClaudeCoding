@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { addDaysISO, setCurrency, todayISO, toCents } from '../lib/format';
-import { toast } from '../lib/store';
+import { toast, useShowIncome } from '../lib/store';
 import { useSession } from '../lib/hooks';
 import { Logo } from './Layout';
 import { ISSUERS, cardName } from '../lib/cards';
@@ -24,6 +24,7 @@ export function Onboarding() {
   const [step, setStep] = useState(0);
   const [currency, setCur] = useState(data?.user?.currency ?? 'USD');
   const [accts, setAccts] = useState<Acct[]>([{ name: 'Checking', type: 'checking', balance: '', apr: '', min: '' }]);
+  const showIncome = useShowIncome();
   const [incomeOn, setIncomeOn] = useState(true);
   const [incAmount, setIncAmount] = useState('');
   const [incFreq, setIncFreq] = useState<'weekly' | 'biweekly' | 'monthly'>('biweekly');
@@ -36,8 +37,9 @@ export function Onboarding() {
 
   const monthlyIncome = useMemo(() => {
     const a = Math.abs(toCents(incAmount || '0'));
+    if (!showIncome) return a;
     return Math.round(a * (incFreq === 'weekly' ? 52 / 12 : incFreq === 'biweekly' ? 26 / 12 : 1));
-  }, [incAmount, incFreq]);
+  }, [incAmount, incFreq, showIncome]);
 
   const starter = useMemo(() => Object.fromEntries(STARTER.map(([c, p]) => [c, String(Math.round((monthlyIncome * p) / 100 / 5) * 5)])), [monthlyIncome]);
   const shownBudgets = budgetsTouched ? budgets : starter;
@@ -49,7 +51,7 @@ export function Onboarding() {
       await api.post('/setup/starter', {
         currency,
         accounts: accts.filter((a) => a.name.trim()).map((a) => ({ name: a.name.trim(), type: a.type, balance: toCents(a.balance || '0'), apr: Number(a.apr) || 0, min_payment: Math.abs(toCents(a.min || '0')) })),
-        income: incomeOn && monthlyIncome > 0 ? { name: 'Paycheck', amount: Math.abs(toCents(incAmount)), frequency: incFreq, next_due: incNext } : null,
+        income: showIncome && incomeOn && monthlyIncome > 0 ? { name: 'Paycheck', amount: Math.abs(toCents(incAmount)), frequency: incFreq, next_due: incNext } : null,
         budgets: skipBudgets ? [] : Object.entries(shownBudgets).map(([category, v]) => ({ category, amount: Math.abs(toCents(v || '0')) })).filter((b) => b.amount > 0),
         goal: goalName.trim() && toCents(goalTarget || '0') > 0 ? { name: goalName.trim(), target: Math.abs(toCents(goalTarget)) } : null,
       });
@@ -68,7 +70,7 @@ export function Onboarding() {
       <div className="min-h-full grid place-items-center p-4 sm:p-8">
         <div className="w-full max-w-lg">
           <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-2.5"><Logo size={30} /><span className="font-semibold tracking-tight">Ledger</span></div>
+            <div className="flex items-center gap-2.5"><Logo size={30} /><span className="font-semibold tracking-tight">Finance Pro</span></div>
             <button onClick={skip} disabled={busy} className="text-sm text-muted hover:text-ink">Skip setup</button>
           </div>
           <div className="flex gap-1.5 mb-6" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
@@ -115,9 +117,14 @@ export function Onboarding() {
 
             {step === 2 && (
               <>
-                <h2 className="text-2xl font-semibold tracking-tight">How do you get paid?</h2>
-                <p className="text-muted mt-1.5 text-sm">This powers your cash forecast and shows paydays on your plan.</p>
-                {incomeOn ? (
+                <h2 className="text-2xl font-semibold tracking-tight">{showIncome ? 'How do you get paid?' : 'What do you spend in a month?'}</h2>
+                <p className="text-muted mt-1.5 text-sm">{showIncome ? 'This powers your cash forecast and shows paydays on your plan.' : 'A rough number is fine. It only sets your starting budgets, and you can change every one of them.'}</p>
+                {!showIncome ? (
+                  <div className="mt-5 space-y-3">
+                    <Field label="Roughly, per month"><MoneyInput value={incAmount} onChange={setIncAmount} placeholder="0.00" autoFocus /></Field>
+                    <p className="text-sm text-muted">Not sure? Skip it and enter budgets yourself on the next step.</p>
+                  </div>
+                ) : incomeOn ? (
                   <div className="mt-5 space-y-3">
                     <Field label="Take-home pay each time"><MoneyInput value={incAmount} onChange={setIncAmount} placeholder="0.00" autoFocus /></Field>
                     <div className="grid grid-cols-2 gap-3">
@@ -127,14 +134,14 @@ export function Onboarding() {
                     {monthlyIncome > 0 && <p className="text-sm text-muted">About <b className="text-ink num">{new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(monthlyIncome / 100)}</b> a month.</p>}
                   </div>
                 ) : <p className="mt-5 text-sm text-muted">No problem. You can add income any time from Bills and subscriptions.</p>}
-                <button onClick={() => setIncomeOn((v) => !v)} className="mt-5 text-sm text-brand font-medium">{incomeOn ? 'I would rather skip this' : 'Add my paycheck'}</button>
+                {showIncome && <button onClick={() => setIncomeOn((v) => !v)} className="mt-5 text-sm text-brand font-medium">{incomeOn ? 'I would rather skip this' : 'Add my paycheck'}</button>}
               </>
             )}
 
             {step === 3 && (
               <>
                 <h2 className="text-2xl font-semibold tracking-tight">A starting budget</h2>
-                <p className="text-muted mt-1.5 text-sm">{monthlyIncome > 0 ? 'Based on your income, here is a sensible split. Change any number, or clear the ones you do not want.' : 'Enter amounts per month. You can also fill these from your real spending later.'}</p>
+                <p className="text-muted mt-1.5 text-sm">{monthlyIncome > 0 ? (showIncome ? 'Based on your income, here is a sensible split.' : 'Based on what you spend, here is a sensible split.')+'  Change any number, or clear the ones you do not want.' : 'Enter amounts per month. You can also fill these from your real spending later.'}</p>
                 <div className="mt-5 grid gap-2">
                   {STARTER.map(([c]) => (
                     <div key={c} className="flex items-center gap-3">

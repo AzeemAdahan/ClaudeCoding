@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftRight, CornerDownLeft, ScanText, EyeOff, Inbox, Moon, Plus, Search, Settings, Target } from 'lucide-react';
-import { applyTheme, closePalette, getPrivate, getTheme, openQuickAdd, openScan, setPrivate, useUi } from '../lib/store';
+import { applyTheme, closePalette, getPrivate, getTheme, openQuickAdd, openScan, setPrivate, useShowIncome, useUi } from '../lib/store';
 import { useApi } from '../lib/hooks';
 import { fmtDate, money } from '../lib/format';
 import type { TxList } from '../lib/types';
@@ -25,10 +25,11 @@ export function CommandPalette() {
   useEffect(() => { if (palette) { setQ(''); setIdx(0); setTimeout(() => input.current?.focus(), 10); } }, [palette]);
 
   const go = (to: string) => () => nav(to);
+  const showIncome = useShowIncome();
   const commands = useMemo<Cmd[]>(() => [
     { id: 'a-exp', label: 'Add an expense', icon: <Plus size={16} />, run: () => openQuickAdd('expense'), keywords: 'new spend purchase' },
     { id: 'a-scan', label: 'Scan a screenshot', icon: <ScanText size={16} />, run: openScan, keywords: 'upload photo receipt notification banner ocr' },
-    { id: 'a-inc', label: 'Add income', icon: <Plus size={16} />, run: () => openQuickAdd('income'), keywords: 'new paycheck' },
+    ...(showIncome ? [{ id: 'a-inc', label: 'Add income', icon: <Plus size={16} />, run: () => openQuickAdd('income'), keywords: 'new paycheck' }] : []),
     { id: 'a-tr', label: 'Transfer between accounts', icon: <ArrowLeftRight size={16} />, run: () => openQuickAdd('transfer'), keywords: 'move money' },
     { id: 'a-goal', label: 'New savings goal', icon: <Target size={16} />, run: go('/goals?new=1') },
     { id: 'a-bill', label: 'New bill or subscription', icon: <Plus size={16} />, run: go('/recurring?new=1') },
@@ -38,7 +39,7 @@ export function CommandPalette() {
     { id: 'a-priv', label: 'Hide or show amounts', icon: <EyeOff size={16} />, run: () => setPrivate(!getPrivate()), keywords: 'privacy blur' },
     ...NAV.flatMap((g) => g.items.map((i) => ({ id: 'n-' + i.to, label: i.label, hint: 'Go to', icon: <i.icon size={16} />, run: go(i.to) }))),
     { id: 'n-set', label: 'Settings', hint: 'Go to', icon: <Settings size={16} />, run: go('/settings'), keywords: 'passcode capture backup' },
-  ], []); // eslint-disable-line react-hooks/exhaustive-deps
+  ], [showIncome]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needle = q.trim().toLowerCase();
   const shown = needle ? commands.filter((c) => (c.label + ' ' + (c.keywords ?? '')).toLowerCase().includes(needle)) : commands.slice(0, 12);

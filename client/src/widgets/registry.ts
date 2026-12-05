@@ -49,3 +49,9 @@ export const spanClass: Record<number, string> = {
   8: 'col-span-12 lg:col-span-8', 9: 'col-span-12 lg:col-span-9', 12: 'col-span-12',
 };
 export const RANGE_OPTIONS = RANGES;
+
+/** Widgets that only make sense when income is tracked. */
+const INCOME_TYPES = ['income_sources', 'money_flow'];
+const INCOME_METRICS = ['income', 'net', 'savings_rate'];
+export const isIncomeWidget = (w: { type: string; config?: Record<string, any> }) =>
+  INCOME_TYPES.includes(w.type) || (w.type === 'stat' && INCOME_METRICS.includes(w.config?.metric));

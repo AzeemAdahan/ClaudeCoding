@@ -7,7 +7,7 @@ import type { Ctx } from '../sync.js';
 
 const ACCOUNT_TYPES = ['checking', 'savings', 'credit', 'investment', 'loan', 'cash', 'property', 'crypto', 'other'] as const;
 
-/** One call that sets up a fresh Ledger: accounts, paycheck, starter budgets and a first goal. */
+/** One call that sets up a fresh Finance Pro: accounts, paycheck, starter budgets and a first goal. */
 export function onboardingRouter({ db }: Ctx) {
   const r = Router();
 

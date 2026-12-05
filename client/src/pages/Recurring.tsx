@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useShowIncome } from '../lib/store';
 import { useSearchParams } from 'react-router-dom';
 import { Ban, Check, CircleDollarSign, MoreHorizontal, Pause, Pencil, Play, Plus, Repeat, ScanSearch, Trash2, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api';
@@ -22,7 +23,9 @@ function weekLabel(date: string): string {
 export function Recurring() {
   const [sp, setSp] = useSearchParams();
   const { data } = useRecurring();
-  const { data: upcoming } = useUpcoming(30);
+  const showIncome = useShowIncome();
+  const { data: upcomingAll } = useUpcoming(30);
+  const upcoming = useMemo(() => (upcomingAll ?? []).filter((u) => showIncome || u.kind !== 'income'), [upcomingAll, showIncome]);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [editing, setEditing] = useState<R | 'new' | null>(null);
   useEffect(() => { if (sp.get('new')) { setEditing('new'); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
@@ -43,7 +46,7 @@ export function Recurring() {
 
   const grouped = useMemo(() => {
     const out: { label: string; rows: NonNullable<typeof upcoming> }[] = [];
-    for (const u of upcoming ?? []) {
+    for (const u of upcoming) {
       const label = weekLabel(u.date);
       const last = out[out.length - 1];
       if (last?.label === label) last.rows.push(u); else out.push({ label, rows: [u] });
@@ -94,7 +97,7 @@ export function Recurring() {
               { l: 'Subscriptions', v: data.totals.subscriptions, s: `${subs.length} active · ${money(data.totals.subscriptions * 12, { whole: true })}/yr` },
               { l: 'Bills', v: data.totals.bills, s: `${bills.length} active · ${money(data.totals.bills * 12, { whole: true })}/yr` },
               { l: 'Total fixed costs', v: data.totals.bills + data.totals.subscriptions, s: 'per month' },
-              { l: 'Recurring income', v: data.totals.income, s: 'per month', pos: true },
+              ...(showIncome ? [{ l: 'Recurring income', v: data.totals.income, s: 'per month', pos: true }] : []),
             ].map((x, i) => (
               <Card key={x.l} className="anim-up" style={{ animationDelay: `${i * 40}ms` }}>
                 <p className="text-[13px] text-muted font-medium">{x.l}</p>
@@ -112,9 +115,9 @@ export function Recurring() {
             </div>
           )}
 
-          <Tabs value={tab} onChange={setTab} tabs={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'subscriptions', label: 'Subscriptions', count: subs.length }, { value: 'bills', label: 'Bills', count: bills.length }, { value: 'income', label: 'Income', count: income.length }, { value: 'inactive', label: 'Paused & cancelled', count: inactive.length }]} />
+          <Tabs value={tab} onChange={setTab} tabs={[{ value: 'upcoming', label: 'Upcoming' }, { value: 'subscriptions', label: 'Subscriptions', count: subs.length }, { value: 'bills', label: 'Bills', count: bills.length }, ...(showIncome ? [{ value: 'income' as const, label: 'Income', count: income.length }] : []), { value: 'inactive', label: 'Paused & cancelled', count: inactive.length }]} />
 
-          {tab === 'upcoming' && (grouped.length === 0 ? <Card><EmptyState icon={<Repeat />} title="Nothing coming up" body="Add a bill or subscription, or scan your transactions for ones Ledger can find." /></Card> : (
+          {tab === 'upcoming' && (grouped.length === 0 ? <Card><EmptyState icon={<Repeat />} title="Nothing coming up" body="Add a bill or subscription, or scan your transactions for ones Finance Pro can find." /></Card> : (
             <div className="space-y-6">
               {grouped.map((g) => (
                 <section key={g.label} className="anim-up">
@@ -155,6 +158,7 @@ export function Recurring() {
 }
 
 function RecurringModal({ target, onClose }: { target: R | 'new' | null; onClose: () => void }) {
+  const showIncome = useShowIncome();
   const item = target && target !== 'new' ? target : null;
   const { data: accts } = useAccounts();
   const [name, setName] = useState(''); const [kind, setKind] = useState<R['kind']>('bill'); const [amount, setAmount] = useState('');
@@ -174,7 +178,7 @@ function RecurringModal({ target, onClose }: { target: R | 'new' | null; onClose
     <Modal open={Boolean(target)} onClose={onClose} title={item ? 'Edit recurring item' : 'Add bill, subscription or income'}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={save.isPending} disabled={!name.trim() || Math.abs(toCents(amount)) <= 0} onClick={() => save.mutate()}>{item ? 'Save' : 'Add'}</Button></>}>
       <div className="space-y-4">
-        <Segmented value={kind} onChange={setKind} options={[{ value: 'bill', label: 'Bill' }, { value: 'subscription', label: 'Subscription' }, { value: 'income', label: 'Income' }]} />
+        <Segmented value={kind} onChange={setKind} options={[{ value: 'bill', label: 'Bill' }, { value: 'subscription', label: 'Subscription' }, ...(showIncome || kind === 'income' ? [{ value: 'income' as const, label: 'Income' }] : [])]} />
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder={kind === 'income' ? 'e.g. Paycheck' : 'e.g. Electric company'} autoFocus maxLength={80} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Amount"><MoneyInput value={amount} onChange={setAmount} placeholder="0.00" /></Field>

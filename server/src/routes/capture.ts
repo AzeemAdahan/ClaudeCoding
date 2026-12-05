@@ -3,7 +3,7 @@ import { all, get, run, type DB } from '../db.js';
 import { randomToken, sha256 } from '../crypto.js';
 import { HttpError, today } from '../util.js';
 import { cleanMerchant, loadRules, matchRule } from '../categories.js';
-import { parseAlert, toCents } from '../capture.js';
+import { parseAlert, splitTransactions, toCents } from '../capture.js';
 import { activeTrip, guessTripCat } from '../trips.js';
 import type { Ctx } from '../sync.js';
 
@@ -48,7 +48,7 @@ function nameScore(a: { name: string; institution: string | null }, hay: string)
  * Turn the text of an alert (or the fields a Shortcut sends) into a transaction waiting for review.
  * Shared by the token endpoint used by Shortcuts and by screenshot upload inside the app.
  */
-export function captureTransaction(db: DB, user: { id: number; capture_account_id: number | null }, b: Record<string, unknown>, source: 'alert' | 'screenshot' = 'alert') {
+export function captureTransaction(db: DB, user: { id: number; capture_account_id: number | null }, b: Record<string, unknown>, source: 'alert' | 'screenshot' = 'alert', sameBatch: number[] = []) {
   const text = str(b.text) || str(b.message) || str(b.body);
   const parsed = text ? parseAlert(text) : { merchant: null, amount: null, income: false, card: null, date: null };
 
@@ -66,7 +66,7 @@ export function captureTransaction(db: DB, user: { id: number; capture_account_i
   const cardHint = str(b.card) || str(b.account);
   const last4 = (cardHint.match(/\d{4}/)?.[0]) || parsed.card;
   const accts = all<any>(db, `select * from accounts where user_id=? and is_hidden=0 and item_id is null order by sort, id`, user.id);
-  if (!accts.length) throw new HttpError(400, 'Add an account in Ledger first');
+  if (!accts.length) throw new HttpError(400, 'Add an account in Finance Pro first');
   const hay = ' ' + norm(`${cardHint} ${text}`) + ' ';
   // A card called "Amex Gold" matches an alert that says "Amex Gold Card". Longest name wins.
   const byName = accts.map((a) => ({ a, score: nameScore(a, hay) })).filter((x) => x.score > 0).sort((x, y) => y.score - x.score)[0]?.a;
@@ -78,7 +78,7 @@ export function captureTransaction(db: DB, user: { id: number; capture_account_i
 
   // The same tap can fire twice, and the same screenshot can be uploaded twice. Treat those as one.
   const window = source === 'screenshot' ? "-1 day" : "-10 minutes";
-  const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and date=? and needs_review=1 and created_at > datetime('now','${window}')`, user.id, acct.id, amount, merchant, date);
+  const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and date=? and needs_review=1 and created_at > datetime('now','${window}')${sameBatch.length ? ` and id not in (${sameBatch.join(',')})` : ''}`, user.id, acct.id, amount, merchant, date);
   if (dup) return { ok: true, duplicate: true, id: dup.id, merchant, amount: amount / 100, date, account: acct.name };
 
   const cat = matchRule(loadRules(db, user.id), { name: rawMerchant, merchant })?.category_id ?? null;
@@ -113,4 +113,24 @@ export function captureRouter({ db }: Ctx) {
   });
 
   return r;
+}
+
+/** Everything a screenshot holds. Each transaction is filed separately; a bad line never sinks the others. */
+export function captureMany(db: DB, user: { id: number; capture_account_id: number | null }, b: { text: string; taken_at?: string; skip_income?: boolean }) {
+  const known = all<{ name: string }>(db, 'select name from accounts where user_id=? and is_hidden=0', user.id).map((a) => norm(a.name));
+  const segs = splitTransactions(b.text, new Date(), known);
+  const items: any[] = [];
+  const batch: number[] = [];
+  let skippedIncome = 0;
+  let firstError: HttpError | null = null;
+  for (const s of segs) {
+    if (b.skip_income && s.income) { skippedIncome++; continue; }
+    try {
+      const r = captureTransaction(db, user, { text: s.text, merchant: s.merchant ?? undefined, date: s.date ?? undefined, taken_at: b.taken_at }, 'screenshot', batch);
+      if (!r.duplicate) batch.push(r.id);
+      items.push(r);
+    } catch (e) { if (e instanceof HttpError) firstError ??= e; else throw e; }
+  }
+  if (!items.length && !skippedIncome) throw firstError ?? new HttpError(400, 'Could not find an amount');
+  return { items, skipped_income: skippedIncome };
 }

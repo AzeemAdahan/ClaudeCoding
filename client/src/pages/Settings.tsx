@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload, ScanText } from 'lucide-react';
 import { api, LOCAL } from '../lib/api';
-import { openScan, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
+import { openScan, setShowIncome, useShowIncome, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
 import { downloadApi, saveFile } from '../lib/files';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
@@ -18,6 +18,7 @@ export function SettingsPage() {
   const theme = useTheme();
   const accent = useAccent();
   const priv = usePrivate();
+  const showIncome = useShowIncome();
   const [name, setName] = useState('');
   const [currency, setCur] = useState('USD');
   const [danger, setDanger] = useState<'reset' | 'delete' | null>(null);
@@ -63,6 +64,14 @@ export function SettingsPage() {
           </div>
         </Card>
 
+        <Card className="anim-up">
+          <SectionTitle title="What to track" />
+          <div className="flex items-center justify-between rounded-2xl border border-line p-3.5 gap-4">
+            <div><p className="text-sm font-medium">Show income</p><p className="text-xs text-muted mt-0.5">Off keeps Finance Pro about spending only. Paychecks, deposits and income charts stay out of sight. Turn on to track money coming in too.</p></div>
+            <Switch checked={showIncome} onChange={setShowIncome} label="Show income" />
+          </div>
+        </Card>
+
         {LOCAL ? <LocalCapture /> : <CaptureCard />}
 
         {!demo && <Passcode />}
@@ -70,10 +79,10 @@ export function SettingsPage() {
         <Card className="anim-up">
           <SectionTitle title="Your data" sub={data ? `${data.counts.transactions.toLocaleString()} transactions across ${data.counts.accounts} accounts` : undefined} />
           <div className="flex flex-wrap gap-2">
-            <Button icon={<Download size={15} />} onClick={() => downloadApi('/transactions/export.csv', 'ledger-transactions.csv')}>Transactions (CSV)</Button>
+            <Button icon={<Download size={15} />} onClick={() => downloadApi('/transactions/export.csv', 'finance-pro-transactions.csv')}>Transactions (CSV)</Button>
             <SaveToPhone />
-            <Button icon={<Download size={15} />} onClick={() => downloadApi('/settings/export', 'ledger-backup.json')}>Full backup (JSON)</Button>
-            <Button icon={<CalendarDays size={15} />} onClick={() => downloadApi('/recurring/calendar.ics', 'ledger-bills.ics')}>Bills for your calendar</Button>
+            <Button icon={<Download size={15} />} onClick={() => downloadApi('/settings/export', 'finance-pro-backup.json')}>Full backup (JSON)</Button>
+            <Button icon={<CalendarDays size={15} />} onClick={() => downloadApi('/recurring/calendar.ics', 'finance-pro-bills.ics')}>Bills for your calendar</Button>
             {!demo && <Restore />}
           </div>
           <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
@@ -139,7 +148,7 @@ function SaveToPhone() {
   const [last, setLast] = useState(() => Number(localStorage.getItem(LAST_BACKUP)) || 0);
   const save = useAction(async () => {
     const data = await api.get<any>('/settings/export');
-    const name = `ledger-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const name = `finance-pro-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const ok = await saveFile(name, JSON.stringify(data), 'application/json');
     if (!ok) return false;
     localStorage.setItem(LAST_BACKUP, String(Date.now()));
@@ -164,7 +173,7 @@ function Restore() {
   const run = useAction(() => api.post('/settings/import', { confirm: 'RESTORE', data: file }), { success: 'Backup restored', onSuccess: () => { setFile(null); setText(''); } });
   const pick = async (f?: File) => {
     if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (j.app !== 'ledger') throw new Error('x'); setFile(j); } catch { toast.error('That is not a Ledger backup file'); }
+    try { const j = JSON.parse(await f.text()); if (j.app !== 'ledger') throw new Error('x'); setFile(j); } catch { toast.error('That is not a Finance Pro backup file'); }
     if (ref.current) ref.current.value = '';
   };
   return (
@@ -172,7 +181,7 @@ function Restore() {
       <input ref={ref} type="file" accept="application/json,.json" hidden onChange={(e) => pick(e.target.files?.[0])} />
       <Button icon={<Upload size={15} />} onClick={() => ref.current?.click()}>Restore a backup</Button>
       <Modal open={Boolean(file)} onClose={() => setFile(null)} size="sm" title="Restore this backup?" footer={<><Button onClick={() => setFile(null)}>Cancel</Button><Button variant="danger" disabled={text !== 'RESTORE'} loading={run.isPending} onClick={() => run.mutate()}>Replace my data</Button></>}>
-        <Callout tone="neg" className="mb-4">This replaces everything currently in Ledger with the backup. Export first if you want a way back.</Callout>
+        <Callout tone="neg" className="mb-4">This replaces everything currently in Finance Pro with the backup. Export first if you want a way back.</Callout>
         <Field label="Type RESTORE to confirm"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field>
       </Modal>
     </>
@@ -212,7 +221,7 @@ function LocalCapture() {
         <li>Add the action <b className="text-ink">Open URLs</b> and set it to this link, dropping the variables from the Transaction in after each equals sign:</li>
       </ol>
       <div className="mt-2 rounded-xl bg-surface-2 p-3 text-[13px] break-all"><code>{link}<span className="text-brand">Merchant</span>&amp;amount=<span className="text-brand">Amount</span>&amp;card=<span className="text-brand">Card or Pass</span></code></div>
-      <Callout tone="warn" className="mt-4">Heads up: an app on your Home Screen and Safari keep separate data on iPhone. A Shortcut opens links in Safari, so this link files into the Safari copy, not the Home Screen app. Pick one place to live. If you use the Home Screen app, use screenshots. If you use Ledger in Safari, the Shortcut works.</Callout>
+      <Callout tone="warn" className="mt-4">Heads up: an app on your Home Screen and Safari keep separate data on iPhone. A Shortcut opens links in Safari, so this link files into the Safari copy, not the Home Screen app. Pick one place to live. If you use the Home Screen app, use screenshots. If you use Finance Pro in Safari, the Shortcut works.</Callout>
     </Card>
   );
 }
@@ -245,10 +254,10 @@ function CaptureCard() {
       </div>
       <div className="flex gap-3 rounded-2xl bg-brand-soft p-4 text-sm leading-relaxed">
         <Smartphone size={18} className="text-brand shrink-0 mt-0.5" />
-        <p>Here is how it works. iPhone does not let any app read your notifications, so Ledger cannot watch the banner itself. What it can do is catch the same event two ways: Apple Pay taps, and bank text messages. A Shortcut on your phone sends the details here, and the transaction lands in your review inbox in about a second.</p>
+        <p>Here is how it works. iPhone does not let any app read your notifications, so Finance Pro cannot watch the banner itself. What it can do is catch the same event two ways: Apple Pay taps, and bank text messages. A Shortcut on your phone sends the details here, and the transaction lands in your review inbox in about a second.</p>
       </div>
 
-      {local && <Callout tone="warn" className="mt-4">You are on a local address. Your iPhone can only reach this server on the same Wi-Fi. For capture to work anywhere, host Ledger on the internet over HTTPS. The README has the steps.</Callout>}
+      {local && <Callout tone="warn" className="mt-4">You are on a local address. Your iPhone can only reach this server on the same Wi-Fi. For capture to work anywhere, host Finance Pro on the internet over HTTPS. The README has the steps.</Callout>}
 
       {!cap?.enabled && !token ? (
         <div className="mt-4"><Button variant="primary" icon={<KeyRound size={15} />} loading={make.isPending} onClick={() => make.mutate()}>Turn on capture</Button></div>
@@ -261,7 +270,7 @@ function CaptureCard() {
             </>
           ) : <p className="text-sm text-muted">Your key is set. Make a new one if you lose it. The old one stops working.</p>}
           <Copyable label="URL" value={url} />
-          <Field label="Account for captures with no card info" hint="Ledger matches the last four digits of a card first, then falls back to this account.">
+          <Field label="Account for captures with no card info" hint="Finance Pro matches the last four digits of a card first, then falls back to this account.">
             <Select value={cap?.account_id ?? ''} onChange={(e) => setAcct.mutate(e.target.value ? Number(e.target.value) : null)}>
               <option value="">Pick automatically</option>{cash.map((a) => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ··${a.mask}` : ''}</option>)}
             </Select>
@@ -280,7 +289,7 @@ function CaptureCard() {
           <section>
             <h3 className="font-semibold text-[15px] mb-2">One time: build the Shortcut</h3>
             <ol className="list-decimal pl-5 space-y-2 text-muted marker:text-ink">
-              <li>Open the <b className="text-ink">Shortcuts</b> app, tap the plus, and name it <b className="text-ink">Log to Ledger</b>.</li>
+              <li>Open the <b className="text-ink">Shortcuts</b> app, tap the plus, and name it <b className="text-ink">Log to Finance Pro</b>.</li>
               <li>Add the action <b className="text-ink">Get Contents of URL</b>.</li>
               <li>URL: <code className="text-ink">{url}</code></li>
               <li>Tap Show More. Set Method to <b className="text-ink">POST</b>.</li>
@@ -293,25 +302,25 @@ function CaptureCard() {
             <ol className="list-decimal pl-5 space-y-2 text-muted marker:text-ink">
               <li>Shortcuts, then <b className="text-ink">Automation</b>, then New Automation, then <b className="text-ink">Transaction</b>.</li>
               <li>Pick your cards. Choose <b className="text-ink">Run Immediately</b> so it never asks.</li>
-              <li>Add the action <b className="text-ink">Run Shortcut</b>, pick Log to Ledger, and pass <b className="text-ink">Shortcut Input</b>.</li>
-              <li>Better: in the JSON body skip <code className="text-ink">text</code> and add three fields from the Transaction input. <code className="text-ink">merchant</code> gets the <b className="text-ink">Merchant</b>, <code className="text-ink">amount</code> gets the <b className="text-ink">Amount</b>, and <code className="text-ink">card</code> gets <b className="text-ink">Card or Pass</b>. Ledger matches the card name to your account, so name your cards the way Wallet does, like Amex Gold.</li>
+              <li>Add the action <b className="text-ink">Run Shortcut</b>, pick Log to Finance Pro, and pass <b className="text-ink">Shortcut Input</b>.</li>
+              <li>Better: in the JSON body skip <code className="text-ink">text</code> and add three fields from the Transaction input. <code className="text-ink">merchant</code> gets the <b className="text-ink">Merchant</b>, <code className="text-ink">amount</code> gets the <b className="text-ink">Amount</b>, and <code className="text-ink">card</code> gets <b className="text-ink">Card or Pass</b>. Finance Pro matches the card name to your account, so name your cards the way Wallet does, like Amex Gold.</li>
             </ol>
           </section>
           <section>
             <h3 className="font-semibold text-[15px] mb-2">Bank text messages</h3>
             <ol className="list-decimal pl-5 space-y-2 text-muted marker:text-ink">
               <li>New Automation, then <b className="text-ink">Message</b>. Fill in <b className="text-ink">Message Contains</b> with a word your bank uses, like <i>purchase</i> or <i>charged</i>. Add your bank's number as the sender.</li>
-              <li>Choose <b className="text-ink">Run Immediately</b>, then run Log to Ledger with the message as input.</li>
-              <li>Ledger reads the amount, merchant and card digits out of the text on its own.</li>
+              <li>Choose <b className="text-ink">Run Immediately</b>, then run Log to Finance Pro with the message as input.</li>
+              <li>Finance Pro reads the amount, merchant and card digits out of the text on its own.</li>
             </ol>
           </section>
           <section>
             <h3 className="font-semibold text-[15px] mb-2">Fastest fallback: a screenshot</h3>
-            <p className="text-muted">No automation needed. Screenshot any bank alert, then use Scan a screenshot in the plus menu, More, or Transactions. Ledger reads the card, amount and date on your device and files it. Do this once at the end of the day for everything you missed.</p>
+            <p className="text-muted">No automation needed. Screenshot any bank alert, then use Scan a screenshot in the plus menu, More, or Transactions. Finance Pro reads the card, amount and date on your device and files it. Do this once at the end of the day for everything you missed.</p>
           </section>
-          <Callout tone="info">Captured items show up in your Plan under To review, already sorted by your rules. Fix a category and it drops off the list. Turn on Run Immediately and iOS may still show a small banner each time. That is Apple's rule, not Ledger's.</Callout>
+          <Callout tone="info">Captured items show up in your Plan under To review, already sorted by your rules. Fix a category and it drops off the list. Turn on Run Immediately and iOS may still show a small banner each time. That is Apple's rule, not Finance Pro's.</Callout>
           <section>
-            <h3 className="font-semibold text-[15px] mb-2">What Ledger understands</h3>
+            <h3 className="font-semibold text-[15px] mb-2">What Finance Pro understands</h3>
             <p className="text-muted">POST JSON with any of: <code className="text-ink">text</code> (a whole alert), <code className="text-ink">amount</code>, <code className="text-ink">merchant</code>, <code className="text-ink">card</code> (last four digits or an account name), <code className="text-ink">date</code>, and <code className="text-ink">type</code> (<code className="text-ink">income</code> for a deposit).</p>
           </section>
         </div>

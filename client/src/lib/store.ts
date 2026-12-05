@@ -28,6 +28,7 @@ export function applyTheme(t: Theme) {
   localStorage.setItem('ledger-theme', t);
   const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.classList.toggle('dark', dark);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0b0f0d' : '#f4f5f2');
   themeSubs.forEach((f) => f());
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => getTheme() === 'system' && applyTheme('system'));
@@ -57,6 +58,15 @@ export function setPrivate(on: boolean) {
   privSubs.forEach((f) => f());
 }
 export const usePrivate = () => useSyncExternalStore((cb) => (privSubs.add(cb), () => privSubs.delete(cb)), getPrivate);
+
+// ---- income (hidden by default: the app is built around spending) ----
+const incSubs = new Set<() => void>();
+export const getShowIncome = () => localStorage.getItem('ledger-show-income') === '1';
+export function setShowIncome(on: boolean) {
+  localStorage.setItem('ledger-show-income', on ? '1' : '0');
+  incSubs.forEach((f) => f());
+}
+export const useShowIncome = () => useSyncExternalStore((cb) => (incSubs.add(cb), () => incSubs.delete(cb)), getShowIncome);
 
 // ---- global overlays (quick add, command palette) ----
 interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number }; palette: boolean; scan: boolean }
