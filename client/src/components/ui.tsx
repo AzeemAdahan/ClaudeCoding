@@ -339,29 +339,56 @@ export function ConfirmModal({ open, onClose, onConfirm, title, body, confirmLab
 }
 
 export interface MenuItem { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; disabled?: boolean }
+/**
+ * Row actions behind a "more" button. On a phone it opens as a sheet from the bottom, so it can never
+ * run off the screen or hide behind the tab bar. On a computer it is a popover that flips upward
+ * when there is no room below.
+ */
 export function Menu({ trigger, items, align = 'right', label = 'More actions' }: { trigger: ReactNode; items: (MenuItem | 'divider' | null | false)[]; align?: 'left' | 'right'; label?: string }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [pop, setPop] = useState<{ top?: number; bottom?: number; left?: number; right?: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const list = items.filter(Boolean) as (MenuItem | 'divider')[];
+  const phone = () => typeof matchMedia === 'function' && matchMedia('(max-width: 639px)').matches;
+  useLockScroll(open && phone());
+  useEsc(open, () => setOpen(false));
   useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', h); document.addEventListener('keydown', k);
-    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
+    if (!open || phone()) return;
+    const close = () => setOpen(false);
+    window.addEventListener('scroll', close, true); window.addEventListener('resize', close);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
   }, [open]);
+  const toggle = () => {
+    if (open) { setOpen(false); return; }
+    const r = btn.current?.getBoundingClientRect();
+    if (r && !phone()) {
+      const need = list.length * 38 + 16, below = innerHeight - r.bottom;
+      const side = align === 'right' ? { right: Math.max(8, innerWidth - r.right) } : { left: Math.max(8, r.left) };
+      setPop(below < need + 12 && r.top > need ? { bottom: innerHeight - r.top + 6, ...side } : { top: r.bottom + 6, ...side });
+    }
+    setOpen(true);
+  };
+  const choose = (it: MenuItem) => { setOpen(false); it.onClick(); };
+  const sheet = phone();
   return (
-    <div ref={ref} className="relative inline-block">
-      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="inline-flex">{trigger}</button>
-      {open && (
-        <div role="menu" className={cx('absolute top-full mt-1.5 z-40 min-w-48 rounded-xl border border-line bg-surface shadow-xl p-1 anim-pop', align === 'right' ? 'right-0' : 'left-0')}>
-          {items.filter(Boolean).map((it, i) => it === 'divider' ? <div key={i} className="my-1 h-px bg-line" /> : (
-            <button key={i} role="menuitem" disabled={(it as MenuItem).disabled} onClick={() => { setOpen(false); (it as MenuItem).onClick(); }}
-              className={cx('w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-left transition-colors disabled:opacity-40', (it as MenuItem).danger ? 'text-neg hover:bg-neg-soft' : 'hover:bg-surface-2')}>
-              {(it as MenuItem).icon}{(it as MenuItem).label}
-            </button>
-          ))}
-        </div>
-      )}
+    <div className="relative inline-block">
+      <button ref={btn} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="inline-flex">{trigger}</button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
+          {sheet && <div className="absolute inset-0 bg-black/45 anim-fade" />}
+          <div role="menu" onClick={(e) => e.stopPropagation()}
+            className={cx(sheet ? 'absolute inset-x-0 bottom-0 rounded-t-[28px] bg-surface border-t border-line shadow-2xl px-3 pt-2 anim-sheet' : 'absolute min-w-48 rounded-xl border border-line bg-surface shadow-xl p-1 anim-pop')}
+            style={sheet ? { paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' } : pop ?? undefined}>
+            {sheet && <div className="flex justify-center pb-2"><span className="h-[5px] w-9 rounded-full bg-line" /></div>}
+            {list.map((it, i) => it === 'divider' ? <div key={i} className={cx('h-px bg-line', sheet ? 'my-1.5 mx-2' : 'my-1')} /> : (
+              <button key={i} role="menuitem" disabled={it.disabled} onClick={() => choose(it)}
+                className={cx('w-full flex items-center gap-3 text-left transition-colors disabled:opacity-40', sheet ? 'press rounded-2xl px-4 h-[52px] text-[16px] font-medium active:bg-surface-2' : 'rounded-lg px-2.5 py-2 text-sm', it.danger ? 'text-neg hover:bg-neg-soft' : 'hover:bg-surface-2')}>
+                {it.icon}{it.label}
+              </button>
+            ))}
+            {sheet && <button onClick={() => setOpen(false)} className="press mt-1.5 w-full h-[52px] rounded-2xl bg-surface-2 text-[16px] font-semibold">Cancel</button>}
+          </div>
+        </div>, document.body)}
     </div>
   );
 }

@@ -63,10 +63,11 @@ export function QuickAdd() {
 
   useEffect(() => {
     if (!open) return;
-    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(todayISO()); setNotes(''); setTo('');
+    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(todayISO()); setNotes(''); setTo(quickAdd?.to ?? '');
     const last = Number(localStorage.getItem('ledger-last-account'));
-    const list = accts?.accounts ?? [];
-    setAccount(list.find((a) => a.id === last)?.id ?? list.find((a) => a.type === 'credit')?.id ?? list.find((a) => a.type === 'checking')?.id ?? list[0]?.id ?? '');
+    const list = (accts?.accounts ?? []).filter((a) => a.id !== quickAdd?.to);
+    // Moving money into a savings account? Take it from the account you use most, not from itself.
+    setAccount(list.find((a) => a.id === last)?.id ?? (quickAdd?.to ? list.find((a) => a.type === 'checking')?.id : undefined) ?? list.find((a) => a.type === 'credit')?.id ?? list.find((a) => a.type === 'checking')?.id ?? list[0]?.id ?? '');
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open && account === '' && accts?.accounts.length) setAccount(accts.accounts[0].id); }, [open, account, accts]);
 

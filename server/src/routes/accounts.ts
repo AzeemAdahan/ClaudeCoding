@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
 import { HttpError, id, parse, today } from '../util.js';
+import { KIND, TX_FROM, TX_OK } from '../sql.js';
 import { accountDetail, cardsOverview } from '../cards.js';
 import type { Ctx } from '../sync.js';
 
@@ -28,6 +29,43 @@ export function accountsRouter({ db }: Ctx) {
       if (a.balance >= 0) assets += a.balance; else liabilities += a.balance;
     }
     res.json({ accounts: rows, totals: { assets, liabilities, net: assets + liabilities } });
+  });
+
+  /**
+   * Everything the Savings screen shows: each savings account with this month's movement, the total,
+   * a year of balances, and what you earn and spend (for the savings rate and months of cover).
+   * Past balances are rebuilt by taking later transactions back off today's balance, so they work
+   * for imported accounts that only have one saved balance.
+   */
+  r.get('/savings/overview', (req, res) => {
+    const userId = uid(req);
+    const now = today(), month = now.slice(0, 7), from = `${month}-01`;
+    const accts = all<any>(db, `select id, name, institution, mask, balance, savings_target, item_id from accounts where user_id=? and type='savings' and is_hidden=0 order by balance desc, id`, userId);
+    const ids = accts.map((a) => a.id);
+    const ph = ids.map(() => '?').join(',');
+    const moved = new Map<number, number>();
+    const after = (d: string) => (ids.length ? get<{ s: number }>(db, `select coalesce(sum(amount),0) s from transactions where account_id in (${ph}) and date > ?`, ...ids, d)!.s : 0);
+    if (ids.length) for (const r of all<{ account_id: number; s: number }>(db, `select account_id, sum(amount) s from transactions where account_id in (${ph}) and date >= ? and date <= ? group by account_id`, ...ids, from, now)) moved.set(r.account_id, r.s);
+    const total = accts.reduce((n, a) => n + a.balance, 0);
+    const series: { date: string; balance: number }[] = [];
+    if (ids.length) {
+      const [y, m] = [Number(month.slice(0, 4)), Number(month.slice(5))];
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(Date.UTC(y, m - 1 - i + 1, 0)); // last day of that month
+        const end = i === 0 ? now : d.toISOString().slice(0, 10);
+        series.push({ date: end, balance: total - after(end) });
+      }
+    }
+    const three = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 - 3, 1)).toISOString().slice(0, 10);
+    const sum = (where: string, ...p: (string | number)[]) => get<{ s: number }>(db, `select coalesce(sum(t.amount),0) s from ${TX_FROM} where ${TX_OK} and ${where}`, userId, ...p)!.s;
+    const spent3 = -sum(`${KIND} = 'expense' and t.amount < 0 and t.date >= ? and t.date < ?`, three, from);
+    const spending = -sum(`${KIND} = 'expense' and t.amount < 0 and t.date >= ? and t.date <= ?`, from, now);
+    const income = sum(`${KIND} = 'income' and t.amount > 0 and t.date >= ? and t.date <= ?`, from, now);
+    res.json({
+      accounts: accts.map((a) => ({ id: a.id, name: a.name, institution: a.institution, mask: a.mask, balance: a.balance, target: a.savings_target, linked: a.item_id != null, month_change: moved.get(a.id) ?? 0 })),
+      total, month_change: [...moved.values()].reduce((n, v) => n + v, 0), series,
+      income, spending, avg_monthly_spend: spent3 > 0 ? Math.round(spent3 / 3) : spending,
+    });
   });
 
   r.get('/cards/overview', (req, res) => res.json(cardsOverview(db, uid(req))));
@@ -63,13 +101,14 @@ export function accountsRouter({ db }: Ctx) {
       in_networth: z.boolean().optional(),
       balance: z.number().int().optional(),
       apr: z.number().min(0).max(100).optional(),
-      min_payment: z.number().int().min(0).optional(), ...cardBits,
+      min_payment: z.number().int().min(0).optional(), savings_target: z.number().int().min(0).nullable().optional(), ...cardBits,
     }), req.body);
     run(db, `update accounts set name=?, type=?, institution=?, is_hidden=?, in_networth=?, balance=?, apr=?, min_payment=?, mask=?, credit_limit=?, statement_day=?, due_day=?, rewards_rate=? where id=?`,
       b.name ?? acct.name, b.type ?? acct.type, b.institution ?? acct.institution,
       b.is_hidden === undefined ? acct.is_hidden : b.is_hidden, b.in_networth === undefined ? acct.in_networth : b.in_networth,
       b.balance !== undefined && acct.item_id == null ? b.balance : acct.balance, b.apr ?? acct.apr, b.min_payment ?? acct.min_payment, b.mask === undefined || acct.item_id != null ? acct.mask : b.mask || null,
       b.credit_limit ?? acct.credit_limit, b.statement_day === undefined ? acct.statement_day : b.statement_day, b.due_day === undefined ? acct.due_day : b.due_day, b.rewards_rate ?? acct.rewards_rate, aid);
+    if (b.savings_target !== undefined) run(db, 'update accounts set savings_target=? where id=?', b.savings_target || null, aid);
     if (b.balance !== undefined && acct.item_id == null) {
       run(db, 'insert into account_snapshots (account_id, date, balance) values (?,?,?) on conflict(account_id, date) do update set balance=excluded.balance', aid, today(), b.balance);
     }

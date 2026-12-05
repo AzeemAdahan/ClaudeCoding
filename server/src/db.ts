@@ -322,6 +322,7 @@ export function openDb(path: string): DB {
   ensureColumn(db, 'transactions', 'cat_source', 'text');
   ensureColumn(db, 'accounts', 'credit_limit', 'integer not null default 0');
   ensureColumn(db, 'accounts', 'statement_day', 'integer');
+  ensureColumn(db, 'accounts', 'savings_target', 'integer');
   ensureColumn(db, 'accounts', 'due_day', 'integer');
   ensureColumn(db, 'accounts', 'rewards_rate', 'real not null default 0');
   return db;

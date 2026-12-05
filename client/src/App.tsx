@@ -28,6 +28,7 @@ const DataPage = page(() => import('./pages/DataPage'), (m) => m.DataPage);
 const Budgets = page(() => import('./pages/Budgets'), (m) => m.Budgets);
 const Recurring = page(() => import('./pages/Recurring'), (m) => m.Recurring);
 const Reports = page(() => import('./pages/Reports'), (m) => m.Reports);
+const Savings = page(() => import('./pages/Savings'), (m) => m.Savings);
 const Goals = page(() => import('./pages/Goals'), (m) => m.Goals);
 const Categories = page(() => import('./pages/Categories'), (m) => m.Categories);
 const SettingsPage = page(() => import('./pages/Settings'), (m) => m.SettingsPage);
@@ -82,6 +83,7 @@ function Gate() {
         <Route path="budgets" element={<Budgets />} />
         <Route path="recurring" element={<Recurring />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="savings" element={<Savings />} />
         <Route path="goals" element={<Goals />} />
         <Route path="categories" element={<Categories />} />
         <Route path="settings" element={<SettingsPage />} />

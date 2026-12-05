@@ -6,7 +6,12 @@ export type AccountType = 'checking' | 'savings' | 'credit' | 'investment' | 'lo
 export interface Account {
   id: number; name: string; official_name: string | null; institution: string | null; type: AccountType; subtype: string | null; mask: string | null;
   balance: number; available: number | null; apr: number; min_payment: number; credit_limit: number; statement_day: number | null; due_day: number | null; rewards_rate: number; is_manual: number; is_hidden: number; in_networth: number; item_id: number | null;
-  item_status?: string | null; item_synced?: string | null; item_error?: string | null;
+  item_status?: string | null; item_synced?: string | null; item_error?: string | null; savings_target?: number | null;
+}
+export interface SavingsOverview {
+  accounts: { id: number; name: string; institution: string | null; mask: string | null; balance: number; target: number | null; linked: boolean; month_change: number }[];
+  total: number; month_change: number; series: { date: string; balance: number }[];
+  income: number; spending: number; avg_monthly_spend: number;
 }
 export interface AccountsResponse { accounts: Account[]; totals: { assets: number; liabilities: number; net: number } }
 export interface PlaidItem { id: number; institution_name: string | null; status: string; error: string | null; last_synced_at: string | null; account_count: number }

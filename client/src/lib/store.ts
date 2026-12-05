@@ -77,11 +77,12 @@ export function setShowIncome(on: boolean) {
 export const useShowIncome = () => useSyncExternalStore((cb) => (incSubs.add(cb), () => incSubs.delete(cb)), getShowIncome);
 
 // ---- global overlays (quick add, command palette) ----
-interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number }; palette: boolean; scan: boolean }
+interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number; to?: number }; palette: boolean; scan: boolean }
 let ui: UiState = { quickAdd: null, palette: false, scan: false };
 const uiSubs = new Set<() => void>();
 const setUi = (patch: Partial<UiState>) => { ui = { ...ui, ...patch }; uiSubs.forEach((f) => f()); };
-export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer', tripId?: number) => setUi({ quickAdd: { kind, tripId } });
+/** `to` pre-picks the receiving account, for "move money into this savings account". */
+export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer', tripId?: number, to?: number) => setUi({ quickAdd: { kind, tripId, to } });
 export const closeQuickAdd = () => setUi({ quickAdd: null });
 export const openScan = () => setUi({ scan: true, quickAdd: null });
 export const closeScan = () => setUi({ scan: false });

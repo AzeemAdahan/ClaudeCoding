@@ -64,7 +64,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
     const t = (name: string) => all(db, `select * from ${name} where user_id=?`, userId);
     return {
       exported_at: new Date().toISOString(), version: 3, app: 'ledger',
-      accounts: all(db, 'select id, name, institution, type, subtype, mask, balance, is_hidden, in_networth, apr, min_payment, credit_limit, statement_day, due_day, rewards_rate from accounts where user_id=?', userId),
+      accounts: all(db, 'select id, name, institution, type, subtype, mask, balance, is_hidden, in_networth, apr, min_payment, credit_limit, statement_day, due_day, rewards_rate, savings_target from accounts where user_id=?', userId),
       account_snapshots: all(db, 'select s.account_id, s.date, s.balance from account_snapshots s join accounts a on a.id=s.account_id where a.user_id=?', userId),
       categories: t('categories'),
       transactions: all(db, 'select id, account_id, date, amount, name, merchant, category_id, cat_source, category_locked, notes, tags, pending, excluded, needs_review, trip_id, trip_cat from transactions where user_id=? order by date', userId),
@@ -111,8 +111,8 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
       const cat = new Map<number, number>(), acct = new Map<number, number>(), goal = new Map<number, number>(), item = new Map<number, number>();
       for (const c of arr('categories')) cat.set(c.id, run(db, 'insert into categories (user_id, name, kind, color, icon, sort) values (?,?,?,?,?,?)', userId, t(c.name, 'Category'), ['income', 'expense', 'transfer'].includes(c.kind) ? c.kind : 'expense', t(c.color, '#8b95a7'), t(c.icon, 'tag'), n(c.sort)).id);
       for (const a of arr('accounts')) {
-        acct.set(a.id, run(db, `insert into accounts (user_id, name, institution, type, subtype, mask, balance, is_manual, is_hidden, in_networth, apr, min_payment, credit_limit, statement_day, due_day, rewards_rate) values (?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?)`,
-          userId, t(a.name, 'Account'), t(a.institution, 'Manual'), t(a.type, 'checking'), a.subtype ?? null, a.mask ?? null, n(a.balance), n(a.is_hidden), n(a.in_networth, 1), n(a.apr), n(a.min_payment), n(a.credit_limit), a.statement_day ?? null, a.due_day ?? null, n(a.rewards_rate)).id);
+        acct.set(a.id, run(db, `insert into accounts (user_id, name, institution, type, subtype, mask, balance, is_manual, is_hidden, in_networth, apr, min_payment, credit_limit, statement_day, due_day, rewards_rate, savings_target) values (?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?)`,
+          userId, t(a.name, 'Account'), t(a.institution, 'Manual'), t(a.type, 'checking'), a.subtype ?? null, a.mask ?? null, n(a.balance), n(a.is_hidden), n(a.in_networth, 1), n(a.apr), n(a.min_payment), n(a.credit_limit), a.statement_day ?? null, a.due_day ?? null, n(a.rewards_rate), typeof a.savings_target === 'number' ? a.savings_target : null).id);
         counts.accounts++;
       }
       for (const s of arr('account_snapshots')) if (acct.has(s.account_id)) run(db, 'insert or replace into account_snapshots (account_id, date, balance) values (?,?,?)', acct.get(s.account_id), t(s.date), n(s.balance));

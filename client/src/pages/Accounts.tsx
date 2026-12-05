@@ -148,7 +148,7 @@ function Reconnect({ item }: { item: PlaidItem }) {
   return <><Button size="sm" variant="primary" onClick={p.start} loading={p.busy}>Reconnect</Button>{p.node}</>;
 }
 
-export function AccountModal({ target, onClose, onDelete }: { target: Account | 'new' | null; onClose: () => void; onDelete?: (a: Account) => void }) {
+export function AccountModal({ target, onClose, onDelete, presetType }: { target: Account | 'new' | null; onClose: () => void; onDelete?: (a: Account) => void; presetType?: AccountType }) {
   const isNew = target === 'new';
   const acct = target && target !== 'new' ? target : null;
   const linked = Boolean(acct?.item_id);
@@ -167,7 +167,7 @@ export function AccountModal({ target, onClose, onDelete }: { target: Account | 
   const [rewards, setRewards] = useState('');
   useEffect(() => {
     if (!target) return;
-    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); setMask(''); setIssuer(''); setLimit(''); setStmtDay(''); setDueDay(''); setRewards(''); }
+    if (isNew) { setName(''); setType(presetType ?? 'checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); setMask(''); setIssuer(''); setLimit(''); setStmtDay(''); setDueDay(''); setRewards(''); }
     else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); setMask(acct.mask ?? ''); setIssuer(''); setLimit(acct.credit_limit ? fromCents(acct.credit_limit) : ''); setStmtDay(acct.statement_day ? String(acct.statement_day) : ''); setDueDay(acct.due_day ? String(acct.due_day) : ''); setRewards(acct.rewards_rate ? String(acct.rewards_rate) : ''); }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
   const debt = type === 'credit' || type === 'loan';

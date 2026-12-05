@@ -141,6 +141,39 @@ test('deleting an account: move its transactions elsewhere, or take them with it
   assert.equal((await api(`/accounts/${c.id}`, { method: 'DELETE' })).status, 404);
 });
 
+test('savings overview: balances, this month, a rebuilt history, targets and a backup that keeps them', async () => {
+  const mk = async (name: string, balance: number) => (await api('/accounts', { body: { name, type: 'savings', balance } })).json;
+  const emergency = await mk('Emergency fund', 200000), vault = await mk('Vacation vault', 50000);
+  const before = (await api('/accounts/savings/overview')).json;
+  const ours = (j: any) => j.accounts.filter((a: any) => ['Emergency fund', 'Vacation vault'].includes(a.name));
+  assert.equal(ours(before).length, 2);
+  assert.equal(before.series.length, 12, 'a year of month ends');
+
+  // A deposit this month and a withdrawal from last month.
+  await api('/transactions', { body: { account_id: emergency.id, date: day(0), amount: 30000, name: 'Deposit' } });
+  await api('/transactions', { body: { account_id: vault.id, date: day(40), amount: -10000, name: 'Old withdrawal' } });
+  const o = (await api('/accounts/savings/overview')).json;
+  const e = o.accounts.find((a: any) => a.id === emergency.id);
+  assert.equal(e.balance, 230000); assert.equal(e.month_change, 30000);
+  assert.equal(o.total, before.total + 30000 - 10000);
+  const last = o.series[o.series.length - 1].balance, first = o.series[0].balance;
+  assert.equal(last, o.total, 'the last point is today');
+  assert.equal(first, o.total - 30000 + 10000, 'a year ago is before both transactions');
+  assert.ok(o.avg_monthly_spend >= 0);
+
+  // Targets: set, clear, and they survive a backup round trip.
+  await api('/accounts/' + emergency.id, { method: 'PATCH', body: { savings_target: 1000000 } });
+  assert.equal((await api('/accounts/savings/overview')).json.accounts.find((a: any) => a.id === emergency.id).target, 1000000);
+  const backup = (await api('/settings/export')).json;
+  assert.ok(backup.accounts.some((a: any) => a.savings_target === 1000000), 'the target is in the backup');
+  await api('/accounts/' + emergency.id, { method: 'PATCH', body: { savings_target: 0 } });
+  assert.equal((await api('/accounts/savings/overview')).json.accounts.find((a: any) => a.id === emergency.id).target, null, '0 clears it');
+
+  // Hidden and non-savings accounts stay out.
+  await api('/accounts/' + vault.id, { method: 'PATCH', body: { is_hidden: true } });
+  assert.equal((await api('/accounts/savings/overview')).json.accounts.some((a: any) => a.id === vault.id), false);
+});
+
 test('budgets: rollover carries last month forward; suggestions come from history', async () => {
   const cats = (await api('/categories')).json;
   const groceries = cats.find((c: any) => c.name === 'Groceries');

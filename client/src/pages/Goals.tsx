@@ -76,7 +76,7 @@ export function Goals() {
   );
 }
 
-function GoalModal({ target, onClose }: { target: Goal | 'new' | null; onClose: () => void }) {
+export function GoalModal({ target, onClose }: { target: Goal | 'new' | null; onClose: () => void }) {
   const goal = target && target !== 'new' ? target : null;
   const [name, setName] = useState(''); const [amount, setAmount] = useState(''); const [saved, setSaved] = useState(''); const [date, setDate] = useState('');
   const [color, setColor] = useState('#257de0'); const [icon, setIcon] = useState('target');
@@ -106,7 +106,7 @@ function GoalModal({ target, onClose }: { target: Goal | 'new' | null; onClose: 
   );
 }
 
-function ContributeModal({ goal, onClose }: { goal: Goal | null; onClose: () => void }) {
+export function ContributeModal({ goal, onClose }: { goal: Goal | null; onClose: () => void }) {
   const [amount, setAmount] = useState(''); const [mode, setMode] = useState<'add' | 'withdraw'>('add'); const [note, setNote] = useState('');
   useEffect(() => { if (goal) { setAmount(''); setNote(''); setMode('add'); } }, [goal]);
   const save = useAction(() => api.post(`/goals/${goal!.id}/entries`, { amount: (mode === 'add' ? 1 : -1) * toCents(amount), note }), { success: 'Updated', onSuccess: onClose });
