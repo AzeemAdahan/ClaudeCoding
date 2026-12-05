@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, get, run } from '../db.js';
+import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
 import { HttpError, id, parse, today } from '../util.js';
 import { accountDetail, cardsOverview } from '../cards.js';
@@ -76,13 +76,45 @@ export function accountsRouter({ db }: Ctx) {
     res.json(get(db, 'select * from accounts where id=?', aid));
   });
 
+  /** What would be lost if this account were deleted. */
+  r.get('/:id/usage', (req, res) => {
+    const userId = uid(req), aid = id(req.params.id);
+    if (!get(db, 'select 1 x from accounts where id=? and user_id=?', aid, userId)) throw new HttpError(404, 'Account not found');
+    res.json({
+      transactions: get<{ n: number }>(db, 'select count(*) n from transactions where account_id=?', aid)!.n,
+      bills: get<{ n: number }>(db, 'select count(*) n from recurring where account_id=? and user_id=?', aid, userId)!.n,
+      capture_default: get<any>(db, 'select capture_account_id c from users where id=?', userId)?.c === aid,
+    });
+  });
+
+  /**
+   * Delete an account. Its transactions go with it unless move_to names another account, in which
+   * case they are moved there (and that account's balance takes them) before the account is removed.
+   */
   r.delete('/:id', (req, res) => {
     const userId = uid(req), aid = id(req.params.id);
     const acct = get<any>(db, 'select * from accounts where id=? and user_id=?', aid, userId);
     if (!acct) throw new HttpError(404, 'Account not found');
     if (acct.item_id != null) throw new HttpError(400, 'Disconnect the bank in Settings to remove linked accounts, or hide this account instead.');
-    run(db, 'delete from accounts where id=?', aid);
-    res.json({ ok: true });
+    const to = req.query.move_to ? id(String(req.query.move_to)) : null;
+    let moved = 0, removed = 0;
+    tx(db, () => {
+      if (to !== null) {
+        if (to === aid) throw new HttpError(400, 'Pick a different account to move the transactions to');
+        const dest = get<any>(db, 'select * from accounts where id=? and user_id=?', to, userId);
+        if (!dest) throw new HttpError(400, 'Unknown account');
+        const sum = get<{ s: number }>(db, 'select coalesce(sum(amount),0) s from transactions where account_id=?', aid)!.s;
+        moved = run(db, 'update transactions set account_id=? where account_id=?', to, aid).changes;
+        if (dest.item_id == null && sum) run(db, 'update accounts set balance = balance + ? where id=?', sum, to);
+        run(db, 'update recurring set account_id=? where account_id=? and user_id=?', to, aid, userId);
+        if (get<any>(db, 'select capture_account_id c from users where id=?', userId)?.c === aid) run(db, 'update users set capture_account_id=? where id=?', to, userId);
+      } else {
+        removed = get<{ n: number }>(db, 'select count(*) n from transactions where account_id=?', aid)!.n;
+        run(db, 'update users set capture_account_id=null where id=? and capture_account_id=?', userId, aid);
+      }
+      run(db, 'delete from accounts where id=?', aid);
+    });
+    res.json({ ok: true, moved, removed });
   });
 
   return r;

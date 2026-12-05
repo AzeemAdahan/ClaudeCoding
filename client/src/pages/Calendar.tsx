@@ -35,7 +35,7 @@ export function Calendar() {
   const [open, setOpen] = useState<Tx | null>(null);
   const [cat, setCat] = useState<number | null>(null);
   const month = sel.slice(0, 7);
-  const swipeTx = useTxSwipe();
+  const swipeTx = useTxSwipe((t) => setOpen(t));
   const gridRef = useRef<HTMLDivElement>(null);
 
   const go = (d: string, to?: 1 | -1) => { setDir(to ?? (d > sel ? 1 : -1)); setSel(d); setSp({ d }, { replace: true }); };

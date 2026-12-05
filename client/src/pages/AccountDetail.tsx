@@ -1,12 +1,15 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarClock, CreditCard, Gift, Percent, Receipt, Repeat, Sparkles, TrendingDown } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, CalendarClock, CreditCard, Eye, EyeOff, Gift, Pencil, Percent, Receipt, Repeat, Sparkles, Trash2, TrendingDown } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useApi } from '../lib/hooks';
+import { api } from '../lib/api';
+import { useAccounts, useAction, useApi } from '../lib/hooks';
 import { dueIn, fmtDate, fmtMonth, FREQ_LABEL, money, pct } from '../lib/format';
 import type { AccountDetail as Detail } from '../lib/types';
 import { AXIS, BarList, compactTick, GRID, TipBox } from '../components/charts';
-import { Badge, Card, Progress, SectionTitle, Segmented, Skeleton, cx } from '../components/ui';
+import { Badge, Button, Card, Progress, SectionTitle, Segmented, Skeleton, cx } from '../components/ui';
+import type { Account } from '../lib/types';
+import { AccountModal, DeleteAccountModal } from './Accounts';
 import { issuerFor } from '../lib/cards';
 
 const PERIODS = [{ value: 'cycle', label: 'Statement' }, { value: 'month', label: 'Month' }, { value: '90d', label: '90 days' }, { value: '12m', label: 'Year' }];
@@ -26,6 +29,12 @@ export function AccountDetail() {
   const { id } = useParams();
   const [period, setPeriod] = useState('cycle');
   const { data: d, isLoading } = useApi<Detail>(`/accounts/${id}/detail`, { period });
+  const { data: all } = useAccounts();
+  const nav = useNavigate();
+  const [editing, setEditing] = useState<Account | null>(null);
+  const [deleting, setDeleting] = useState<Account | null>(null);
+  const toggleHide = useAction((a: Account) => api.patch(`/accounts/${a.id}`, { is_hidden: !a.is_hidden }), { success: 'Updated' });
+  const acct = all?.accounts.find((x) => x.id === Number(id));
   if (isLoading || !d) return <div className="space-y-4 max-w-3xl mx-auto"><Skeleton className="h-10 w-48" /><Skeleton className="h-44" /><Skeleton className="h-64" /></div>;
 
   const { account: a, card: c, summary: s } = d;
@@ -57,6 +66,15 @@ export function AccountDetail() {
           )}
         </div>
       </div>
+
+      {acct && (
+        <div className="flex flex-wrap gap-2">
+          <Button icon={<Pencil size={15} />} onClick={() => setEditing(acct)}>Edit</Button>
+          <Button icon={acct.is_hidden ? <Eye size={15} /> : <EyeOff size={15} />} loading={toggleHide.isPending} onClick={() => toggleHide.mutate(acct)}>{acct.is_hidden ? 'Show' : 'Hide'}</Button>
+          {!acct.item_id && <Button className="text-neg" icon={<Trash2 size={15} />} onClick={() => setDeleting(acct)}>Delete</Button>}
+          {acct.is_hidden && <span className="self-center text-xs text-muted">Hidden from lists and net worth</span>}
+        </div>
+      )}
 
       {c && (
         <>
@@ -197,6 +215,8 @@ export function AccountDetail() {
       </Card>
 
       {s.biggest && <p className="text-xs text-subtle flex items-center gap-1.5 px-1"><Receipt size={13} />Biggest purchase here: {s.biggest.merchant}, {money(s.biggest.amount, { whole: true })} on {fmtDate(s.biggest.date)}.</p>}
+      <AccountModal target={editing} onClose={() => setEditing(null)} onDelete={setDeleting} />
+      <DeleteAccountModal acct={deleting} onClose={() => setDeleting(null)} onDone={() => nav('/accounts', { replace: true })} />
     </div>
   );
 }

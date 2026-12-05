@@ -41,7 +41,7 @@ export function Transactions() {
   const [pickBulk, setPickBulk] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data: cats } = useCategories();
-  const swipe = useTxSwipe();
+  const swipe = useTxSwipe((t) => setOpen(t));
 
   useEffect(() => { if (sp.get('new')) { openQuickAdd(); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
   useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); const ac = sp.get('account'); if (ac) setAccount(Number(ac)); const ca = sp.get('category'); if (ca) { setCategory(ca); setRange('this_month'); } }, [sp]);

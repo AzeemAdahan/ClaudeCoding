@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Tag, Trash2 } from 'lucide-react';
+import { Check, Pencil, Tag, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction } from '../lib/hooks';
 import type { Category, Tx } from '../lib/types';
@@ -69,13 +69,14 @@ export function SwipeRow({ children, right = [], left, className }: { children: 
 }
 
 /** The actions behind a swiped purchase, with the sheets they open. Shared by the calendar and the list. */
-export function useTxSwipe() {
+export function useTxSwipe(onEdit?: (t: Tx) => void) {
   const [pick, setPick] = useState<Tx | null>(null);
   const recat = useAction((v: { tx: Tx; cat: Category | null }) => api.patch(`/transactions/${v.tx.id}`, { category_id: v.cat?.id ?? null, apply_to_similar: true }), { success: 'Category updated', onSuccess: () => setPick(null) });
   const remove = useDeleteTx();
   const confirm = useAction((id: number) => api.post('/transactions/bulk', { ids: [id], action: 'confirm' }), { success: 'Confirmed' });
   const props = (t: Tx) => ({
     right: [
+      ...(onEdit ? [{ label: 'Edit', icon: <Pencil size={19} />, tone: 'pos' as const, onClick: () => onEdit(t) }] : []),
       { label: 'Category', icon: <Tag size={19} />, tone: 'brand' as const, onClick: () => setPick(t) },
       { label: 'Delete', icon: <Trash2 size={19} />, tone: 'neg' as const, onClick: () => remove.mutate([t.id]) },
     ],

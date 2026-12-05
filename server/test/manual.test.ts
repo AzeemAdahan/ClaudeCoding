@@ -114,6 +114,33 @@ test('editing a transaction: amount, date, card, notes and tags all change, and 
   assert.equal(await bal(chk.id), c0, 'deleting after edits leaves the balance where it started');
 });
 
+test('deleting an account: move its transactions elsewhere, or take them with it', async () => {
+  const mk = async (name: string, balance: number) => (await api('/accounts', { body: { name, type: 'checking', balance } })).json;
+  const bal = async (id: number) => (await api('/accounts')).json.accounts.find((a: any) => a.id === id)?.balance as number | undefined;
+  const a = await mk('Old card', 10000), b = await mk('New card', 50000), c = await mk('Scratch', 0);
+  await api('/transactions', { body: { account_id: a.id, date: day(1), amount: -2500, name: 'Lunch' } });
+  await api('/transactions', { body: { account_id: a.id, date: day(2), amount: -1500, name: 'Taxi' } });
+  const u = (await api(`/accounts/${a.id}/usage`)).json;
+  assert.equal(u.transactions, 2);
+
+  // Moving: the other account takes the transactions and the balance.
+  assert.equal((await api(`/accounts/${a.id}?move_to=${a.id}`, { method: 'DELETE' })).status, 400, 'cannot move to itself');
+  assert.equal((await api(`/accounts/${a.id}?move_to=999999`, { method: 'DELETE' })).status, 400, 'unknown target');
+  const moved = await api(`/accounts/${a.id}?move_to=${b.id}`, { method: 'DELETE' });
+  assert.equal(moved.status, 200); assert.equal(moved.json.moved, 2);
+  assert.equal(await bal(a.id), undefined, 'old account is gone');
+  assert.equal(await bal(b.id), 50000 - 4000, 'new account took the spending');
+  const list = (await api('/transactions?limit=500')).json.items;
+  assert.equal(list.filter((t: any) => t.account_id === b.id && ['Lunch', 'Taxi'].includes(t.merchant)).length, 2);
+
+  // Deleting outright: the account's transactions are removed with it.
+  await api('/transactions', { body: { account_id: c.id, date: day(1), amount: -700, name: 'Gone with it' } });
+  const gone = await api(`/accounts/${c.id}`, { method: 'DELETE' });
+  assert.equal(gone.json.removed, 1);
+  assert.equal((await api('/transactions?limit=500')).json.items.some((t: any) => t.merchant === 'Gone with it'), false);
+  assert.equal((await api(`/accounts/${c.id}`, { method: 'DELETE' })).status, 404);
+});
+
 test('budgets: rollover carries last month forward; suggestions come from history', async () => {
   const cats = (await api('/categories')).json;
   const groceries = cats.find((c: any) => c.name === 'Groceries');

@@ -5,6 +5,7 @@ import { AlertTriangle, Banknote, Bitcoin, Building2, CreditCard, EyeOff, Home, 
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
 import { dueIn, fromCents, money, pct, timeAgo, toCents } from '../lib/format';
+import { SwipeRow } from '../components/SwipeRow';
 import { toast } from '../lib/store';
 import type { Account, AccountType, CardsOverview, PlaidItem } from '../lib/types';
 import { usePlaid } from '../components/plaid';
@@ -44,7 +45,6 @@ export function Accounts() {
   });
   const sync = useAction((id: number) => api.post(`/plaid/items/${id}/sync`), { success: 'Synced' });
   const remove = useAction((v: { id: number; keep: boolean }) => api.del(`/plaid/items/${v.id}?keep_data=${v.keep}`), { success: 'Bank disconnected', onSuccess: () => setDisconnect(null) });
-  const del = useAction((id: number) => api.del(`/accounts/${id}`), { success: 'Account deleted', onSuccess: () => setDeleting(null) });
   const patch = useAction((v: { id: number; body: Record<string, unknown> }) => api.patch(`/accounts/${v.id}`, v.body));
 
   return (
@@ -103,7 +103,8 @@ export function Accounts() {
                   {list.map((a) => {
                     const M = meta(a.type);
                     return (
-                      <div key={a.id} className={cx('flex items-center gap-3.5 px-4 py-3.5', a.is_hidden && 'opacity-55')}>
+                      <SwipeRow key={a.id} right={[{ label: 'Edit', icon: <Pencil size={19} />, tone: 'brand', onClick: () => setEditing(a) }, a.item_id ? { label: a.is_hidden ? 'Show' : 'Hide', icon: <EyeOff size={19} />, tone: 'brand', onClick: () => patch.mutate({ id: a.id, body: { is_hidden: !a.is_hidden } }) } : { label: 'Delete', icon: <Trash2 size={19} />, tone: 'neg', onClick: () => setDeleting(a) }]}>
+                      <div className={cx('flex items-center gap-3.5 px-4 py-3.5 bg-surface', a.is_hidden && 'opacity-55')}>
                         {(() => { const iss = a.type === 'credit' ? issuerFor(a) : undefined; return iss ? <span className="h-9 w-[52px] rounded-lg grid place-items-center text-white shrink-0 shadow-sm" style={{ background: `linear-gradient(135deg, ${iss.color}, color-mix(in srgb, ${iss.color} 55%, #000))` }}><CreditCard size={17} /></span> : <span className="size-10 rounded-xl bg-surface-2 text-muted grid place-items-center shrink-0"><M.icon size={19} /></span>; })()}
                         <Link to={`/accounts/${a.id}`} className="min-w-0 flex-1 press">
                           <p className="font-medium text-sm truncate">{a.name}{a.mask && <span className="text-subtle font-normal"> ··{a.mask}</span>}</p>
@@ -115,6 +116,7 @@ export function Accounts() {
                             { label: a.is_hidden ? 'Show account' : 'Hide account', icon: <EyeOff size={15} />, onClick: () => patch.mutate({ id: a.id, body: { is_hidden: !a.is_hidden } }) },
                             !a.item_id && 'divider', !a.item_id && { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onClick: () => setDeleting(a) }]} />
                       </div>
+                      </SwipeRow>
                     );
                   })}
                 </Card>
@@ -124,8 +126,8 @@ export function Accounts() {
         </div>
       )}
 
-      <AccountModal target={editing} onClose={() => setEditing(null)} />
-      <ConfirmModal open={Boolean(deleting)} onClose={() => setDeleting(null)} onConfirm={() => del.mutate(deleting!.id)} loading={del.isPending} danger confirmLabel="Delete account" title={`Delete ${deleting?.name}?`} body="Its transactions will be deleted too. This can't be undone." />
+      <AccountModal target={editing} onClose={() => setEditing(null)} onDelete={setDeleting} />
+      <DeleteAccountModal acct={deleting} onClose={() => setDeleting(null)} />
       <Modal open={Boolean(disconnect)} onClose={() => setDisconnect(null)} title={`Disconnect ${disconnect?.institution_name ?? 'bank'}?`} size="sm"
         footer={<><Button onClick={() => setDisconnect(null)}>Cancel</Button><Button variant="danger" loading={remove.isPending} onClick={() => remove.mutate({ id: disconnect!.id, keep })}>Disconnect</Button></>}>
         <p className="text-sm text-muted mb-4">Finance Pro stops syncing and revokes its access at Plaid.</p>
@@ -146,7 +148,7 @@ function Reconnect({ item }: { item: PlaidItem }) {
   return <><Button size="sm" variant="primary" onClick={p.start} loading={p.busy}>Reconnect</Button>{p.node}</>;
 }
 
-function AccountModal({ target, onClose }: { target: Account | 'new' | null; onClose: () => void }) {
+export function AccountModal({ target, onClose, onDelete }: { target: Account | 'new' | null; onClose: () => void; onDelete?: (a: Account) => void }) {
   const isNew = target === 'new';
   const acct = target && target !== 'new' ? target : null;
   const linked = Boolean(acct?.item_id);
@@ -179,7 +181,7 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
   }, { success: 'Saved', onSuccess: onClose });
   return (
     <Modal open={Boolean(target)} onClose={onClose} title={isNew ? 'Add manual account' : 'Edit account'} description={isNew ? 'Checking, cards, cash, property, crypto, a loan from a friend. Anything you want to track.' : undefined}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{isNew ? 'Add account' : 'Save'}</Button></>}>
+      footer={<>{acct && !linked && onDelete && <Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg mr-auto" icon={<Trash2 size={15} />} onClick={() => { onClose(); onDelete(acct); }}>Delete</Button>}<Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{isNew ? 'Add account' : 'Save'}</Button></>}>
       <div className="space-y-4">
         {type === 'credit' && !linked && (
           <div>
@@ -257,5 +259,61 @@ function CardsStrip() {
         })}
       </div>
     </section>
+  );
+}
+
+/**
+ * Deleting an account is the one thing here that cannot be undone, so it spells out what happens to
+ * the transactions and offers two safer ways out: move them to another account, or just hide it.
+ */
+export function DeleteAccountModal({ acct, onClose, onDone }: { acct: Account | null; onClose: () => void; onDone?: () => void }) {
+  const { data: all } = useAccounts();
+  const usage = useApi<{ transactions: number; bills: number; capture_default: boolean }>(acct ? `/accounts/${acct.id}/usage` : '/accounts/0/usage', {}, Boolean(acct));
+  const others = (all?.accounts ?? []).filter((a) => a.id !== acct?.id);
+  const n = usage.data?.transactions ?? 0;
+  const [mode, setMode] = useState<'move' | 'delete'>('move');
+  const [to, setTo] = useState<number | ''>('');
+  useEffect(() => { if (acct) { setMode('move'); setTo(''); } }, [acct?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (acct && to === '' && others.length) setTo((others.find((a) => a.type === acct.type && !a.item_id) ?? others.find((a) => !a.item_id) ?? others[0]).id); }, [acct?.id, others.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moving = n > 0 && mode === 'move' && others.length > 0;
+  const del = useAction(() => api.del<{ moved: number; removed: number }>(`/accounts/${acct!.id}${moving && to !== '' ? `?move_to=${to}` : ''}`),
+    { success: 'Account deleted', onSuccess: () => { onClose(); onDone?.(); } });
+  const hide = useAction(() => api.patch(`/accounts/${acct!.id}`, { is_hidden: true }), { success: 'Hidden. You can show it again any time.', onSuccess: () => { onClose(); onDone?.(); } });
+  const dest = others.find((a) => a.id === to);
+  return (
+    <Modal open={Boolean(acct)} onClose={onClose} size="sm" title={`Delete ${acct?.name ?? ''}?`}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="danger" loading={del.isPending} disabled={moving && to === ''} onClick={() => del.mutate()}>{moving ? 'Move and delete' : n > 0 ? `Delete with ${n} transaction${n === 1 ? '' : 's'}` : 'Delete account'}</Button></>}>
+      <div className="space-y-4 pb-1">
+        {usage.isLoading ? <p className="text-sm text-muted">Checking what is in it…</p> : n === 0 ? (
+          <p className="text-sm text-muted">There are no transactions in this account, so nothing else is lost.</p>
+        ) : (
+          <>
+            <p className="text-sm text-muted">This account has <b className="text-ink">{n}</b> transaction{n === 1 ? '' : 's'}. What should happen to {n === 1 ? 'it' : 'them'}?</p>
+            <div className="space-y-2">
+              {others.length > 0 && (
+                <button type="button" onClick={() => setMode('move')} className={cx('press w-full text-left rounded-2xl border p-3.5', mode === 'move' ? 'border-brand bg-brand-soft/60' : 'border-line')}>
+                  <p className="text-sm font-semibold">Keep them, in another account</p>
+                  <p className="text-xs text-muted mt-0.5">Your history and reports stay the same.</p>
+                  {mode === 'move' && (
+                    <div className="mt-2.5" onClick={(e) => e.stopPropagation()}>
+                      <Select aria-label="Move transactions to" value={to} onChange={(e) => setTo(e.target.value ? Number(e.target.value) : '')}>
+                        {others.map((a) => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ··${a.mask}` : ''}</option>)}
+                      </Select>
+                      {dest && !dest.item_id && <p className="text-xs text-muted mt-1.5">{dest.name}'s balance changes by the total of these transactions.</p>}
+                    </div>
+                  )}
+                </button>
+              )}
+              <button type="button" onClick={() => setMode('delete')} className={cx('press w-full text-left rounded-2xl border p-3.5', mode === 'delete' || others.length === 0 ? 'border-neg bg-neg-soft/50' : 'border-line')}>
+                <p className="text-sm font-semibold">Delete them too</p>
+                <p className="text-xs text-muted mt-0.5">They disappear from your history and reports. This can't be undone.</p>
+              </button>
+            </div>
+          </>
+        )}
+        {(usage.data?.bills ?? 0) > 0 && <p className="text-xs text-muted">{usage.data!.bills} bill{usage.data!.bills === 1 ? ' is' : 's are'} set to pay from this account. {moving ? 'They move too.' : 'They stay, with no account chosen.'}</p>}
+        {acct && !acct.is_hidden && <button type="button" onClick={() => hide.mutate()} className="text-[13px] font-medium text-brand">{hide.isPending ? 'Hiding…' : 'Not sure? Hide it instead'}</button>}
+      </div>
+    </Modal>
   );
 }
