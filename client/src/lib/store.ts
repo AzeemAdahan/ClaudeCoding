@@ -77,12 +77,15 @@ export function setShowIncome(on: boolean) {
 export const useShowIncome = () => useSyncExternalStore((cb) => (incSubs.add(cb), () => incSubs.delete(cb)), getShowIncome);
 
 // ---- global overlays (quick add, command palette) ----
-interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number; to?: number }; palette: boolean; scan: boolean }
+interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer'; tripId?: number; to?: number; date?: string }; palette: boolean; scan: boolean }
 let ui: UiState = { quickAdd: null, palette: false, scan: false };
 const uiSubs = new Set<() => void>();
 const setUi = (patch: Partial<UiState>) => { ui = { ...ui, ...patch }; uiSubs.forEach((f) => f()); };
 /** `to` pre-picks the receiving account, for "move money into this savings account". */
-export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer', tripId?: number, to?: number) => setUi({ quickAdd: { kind, tripId, to } });
+/** A screen that is showing one particular day (the calendar) says so here, so + starts on that day. */
+let dayHint: string | null = null;
+export const setQuickAddDate = (d: string | null) => { dayHint = d; };
+export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer', tripId?: number, to?: number, date?: string) => setUi({ quickAdd: { kind, tripId, to, date: date ?? dayHint ?? undefined } });
 export const closeQuickAdd = () => setUi({ quickAdd: null });
 export const openScan = () => setUi({ scan: true, quickAdd: null });
 export const closeScan = () => setUi({ scan: false });

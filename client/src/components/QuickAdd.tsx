@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, CalendarDays, ChevronDown, Delete, Landmark, NotebookPen, Plane, ScanText, Store } from 'lucide-react';
+import { ArrowDown, CalendarDays, ChevronDown, Delete, Landmark, LayoutGrid, NotebookPen, Plane, ScanText, Store } from 'lucide-react';
 import { api } from '../lib/api';
 import { buzz, closeQuickAdd, openScan, useShowIncome, useUi } from '../lib/store';
 import { addDaysISO, currencySymbol, fmtDate, money, todayISO, toCents } from '../lib/format';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import type { TxList, Trip } from '../lib/types';
 import { Icon } from '../lib/icons';
-import { CategoryPicker, useDebounced } from './shared';
+import { CategoryPicker, CategoryTile, useDebounced } from './shared';
 import { Button, cx, Modal, Segmented } from './ui';
 
 type Kind = 'expense' | 'income' | 'transfer';
@@ -63,7 +63,7 @@ export function QuickAdd() {
 
   useEffect(() => {
     if (!open) return;
-    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(todayISO()); setNotes(''); setTo(quickAdd?.to ?? '');
+    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(quickAdd?.date ?? todayISO()); setNotes(''); setTo(quickAdd?.to ?? '');
     const last = Number(localStorage.getItem('ledger-last-account'));
     const list = (accts?.accounts ?? []).filter((a) => a.id !== quickAdd?.to);
     // Moving money into a savings account? Take it from the account you use most, not from itself.
@@ -80,11 +80,13 @@ export function QuickAdd() {
   }, [items]);
   const wanted = kind === 'income' ? 'income' : 'expense';
   const chips = useMemo(() => {
-    const list = (cats ?? []).filter((c) => c.kind === wanted).sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0)).slice(0, 10);
+    const list = (cats ?? []).filter((c) => c.kind === wanted).sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0)).slice(0, 7);
     // A category picked from the full list goes to the front so you can see it is chosen.
     const picked = cat != null && !list.some((c) => c.id === cat) ? cats?.find((c) => c.id === cat) : undefined;
-    return picked ? [picked, ...list.slice(0, 9)] : list;
+    return picked ? [picked, ...list.slice(0, 6)] : list;
   }, [cats, usage, wanted, cat]);
+
+  const popular = useMemo(() => (cats ?? []).filter((c) => c.kind === wanted && usage.has(c.id)).sort((a, b) => (usage.get(b.id) ?? 0) - (usage.get(a.id) ?? 0)).slice(0, 8).map((c) => c.id), [cats, usage, wanted]);
 
   // Typing a merchant you've used before picks its usual category, unless you've chosen one yourself.
   useEffect(() => {
@@ -145,7 +147,7 @@ export function QuickAdd() {
   }, [open, pad, picker]);
 
   const shown = grouped(amount);
-  const size = shown.length <= 6 ? 'text-[64px]' : shown.length <= 9 ? 'text-[52px]' : 'text-[42px]';
+  const size = shown.length <= 6 ? 'text-[58px]' : shown.length <= 9 ? 'text-[48px]' : 'text-[40px]';
   const yesterday = addDaysISO(todayISO(), -1);
   const otherDate = date !== todayISO() && date !== yesterday;
   const accounts = accts?.accounts ?? [];
@@ -174,37 +176,28 @@ export function QuickAdd() {
 
         {/* The amount: big enough to read at arm's length. Tap it to bring the keypad back. */}
         <button type="button" onClick={showPad} aria-label={`Amount ${currencySymbol()}${shown}. Tap to change`}
-          key={shake} className={cx('w-full pt-4 pb-3 text-center select-none', shake > 0 && 'anim-shake')}>
+          key={shake} className={cx('w-full pt-2 pb-0.5 text-center select-none', shake > 0 && 'anim-shake')}>
           <span className={cx('inline-flex items-start justify-center num font-semibold tracking-tight leading-none transition-[font-size] duration-150', size,
             !amount ? 'text-line' : kind === 'income' ? 'text-pos' : 'text-ink')}>
             <span className="text-[0.5em] mt-[0.14em] mr-1 font-medium text-subtle">{currencySymbol()}</span>
             {shown}
             {pad && <i className="caret ml-1 self-stretch w-[3px] my-[0.08em] rounded-full bg-brand" aria-hidden />}
           </span>
-          <span className="block text-[12.5px] text-muted mt-2.5 h-4">
+          <span className="block text-[12.5px] text-muted mt-1 h-[18px]">
+            {date !== todayISO() && <span className="font-semibold text-ink">{fmtDate(date, { weekday: true })}</span>}
+            {date !== todayISO() && (!pad || (hint && cat && !touchedCat)) && <span className="text-subtle"> · </span>}
             {!pad ? 'Tap the amount to change it' : hint && cat && !touchedCat ? <span className="text-brand font-medium">{hint}: {cats?.find((c) => c.id === cat)?.name}</span> : ''}
           </span>
         </button>
 
         {kind !== 'transfer' && (
-          <div className="-mx-5 mb-4">
-            <div className="flex gap-2 overflow-x-auto no-scrollbar px-5 pb-1 snap-x" role="listbox" aria-label="Category">
-              {chips.map((c) => {
-                const on = c.id === cat;
-                return (
-                  <button type="button" key={c.id} role="option" aria-selected={on} onClick={() => { buzz(); setCat(on ? null : c.id); setTouchedCat(true); }}
-                    className={cx('press snap-start shrink-0 w-[86px] rounded-2xl pt-2.5 pb-2 px-0.5 flex flex-col items-center gap-1.5 border transition-colors', on ? 'border-transparent' : 'border-line bg-surface')}
-                    style={on ? { background: `color-mix(in srgb, ${c.color} 16%, var(--surface))`, boxShadow: `inset 0 0 0 2px ${c.color}` } : undefined}>
-                    <span className="size-9 rounded-full grid place-items-center text-white" style={{ background: c.color }}><Icon name={c.icon} size={17} /></span>
-                    <span lang="en" className={cx('font-medium leading-tight text-center line-clamp-2 w-full hyphens-auto', c.name.length > 11 ? 'text-[10.5px]' : 'text-[11.5px]')}>{c.name}</span>
-                  </button>
-                );
-              })}
-              <button type="button" onClick={() => setPicker(true)} className="press snap-start shrink-0 w-[86px] rounded-2xl pt-2.5 pb-2 px-0.5 flex flex-col items-center gap-1.5 border border-dashed border-subtle/60 text-muted">
-                <span className="size-9 rounded-full grid place-items-center bg-surface-2"><ChevronDown size={18} /></span>
-                <span className="text-[11.5px] font-medium">All</span>
-              </button>
-            </div>
+          <div className="mb-3.5 grid grid-cols-4 gap-1.5" role="listbox" aria-label="Category">
+            {chips.map((c) => <CategoryTile compact key={c.id} c={c} on={c.id === cat} onClick={() => { buzz(); setCat(c.id === cat ? null : c.id); setTouchedCat(true); }} />)}
+            <button type="button" onClick={() => { buzz(); setPicker(true); }} aria-label="More categories"
+              className="press rounded-2xl pt-2 pb-1.5 px-0.5 flex flex-col items-center gap-1 border border-dashed border-subtle/60 text-muted">
+              <span className="size-9 rounded-full grid place-items-center bg-surface-2"><LayoutGrid size={17} /></span>
+              <span className="text-[12px] font-medium min-h-[2.3em] grid place-items-center leading-[1.15]">More</span>
+            </button>
           </div>
         )}
 
@@ -248,7 +241,7 @@ export function QuickAdd() {
           </Row>
         </div>
       </div>
-      <CategoryPicker open={picker} onClose={() => setPicker(false)} onPick={(c) => { setCat(c?.id ?? null); setTouchedCat(true); setPicker(false); }} />
+      <CategoryPicker open={picker} onClose={() => setPicker(false)} value={cat} first={wanted} suggested={popular} onPick={(c) => { setCat(c?.id ?? null); setTouchedCat(true); setPicker(false); }} />
     </Modal>
   );
 }
@@ -288,7 +281,7 @@ function Keypad({ onKey, onClear }: { onKey: (k: Key) => void; onClear: () => vo
     <div className="grid grid-cols-3 gap-1.5 select-none touch-manipulation" role="group" aria-label="Keypad">
       {KEYS.map((k) => (
         <button key={k} type="button" aria-label={k === 'del' ? 'Delete. Hold to clear' : k === '.' ? 'Decimal point' : k}
-          className="keypad-key h-[52px] rounded-2xl bg-surface-2 text-[24px] font-medium num grid place-items-center text-ink"
+          className="keypad-key h-[44px] rounded-2xl bg-surface-2 text-[24px] font-medium num grid place-items-center text-ink"
           onPointerDown={(e) => {
             e.preventDefault();
             if (k === 'del') { held.current = false; stop(); hold.current = setTimeout(() => { held.current = true; onClear(); }, 450); return; }

@@ -65,38 +65,62 @@ export function AccountSelect({ value, onChange, allowAll, allLabel = 'All accou
   );
 }
 
-/** Searchable category chooser for quick recategorising. */
-export function CategoryPicker({ open, onClose, onPick, title = 'Choose a category', allowNone }: { open: boolean; onClose: () => void; onPick: (c: Category | null) => void; title?: string; allowNone?: boolean }) {
+/** One category as a big tap target: its icon, its name, a ring when chosen. */
+export function CategoryTile({ c, on, onClick, compact }: { c: Category; on: boolean; onClick: () => void; compact?: boolean }) {
+  const n = c.name.length;
+  return (
+    <button type="button" role="option" aria-selected={on} onClick={onClick}
+      className={cx('press relative rounded-2xl flex flex-col items-center border transition-colors min-w-0 px-0.5', compact ? 'pt-2 pb-1.5 gap-1' : 'pt-2.5 pb-2 gap-1.5', on ? 'border-transparent' : 'border-line bg-surface')}
+      style={on ? { background: `color-mix(in srgb, ${c.color} 16%, var(--surface))`, boxShadow: `inset 0 0 0 2px ${c.color}` } : undefined}>
+      <span className={cx('rounded-full grid place-items-center text-white', compact ? 'size-9' : 'size-10')} style={{ background: c.color }}><Icon name={c.icon} size={compact ? 17 : 19} /></span>
+      <span className={cx('font-medium leading-[1.15] text-center line-clamp-2 w-full [overflow-wrap:anywhere] tracking-tight min-h-[2.3em] grid place-items-center', n > 11 ? 'text-[10.5px]' : n > 8 ? 'text-[11.5px]' : 'text-[12px]')}>{c.name}</span>
+    </button>
+  );
+}
+
+/**
+ * Pick a category with one tap: a grid of big icons, your most used first, grouped by type, with
+ * search on top. Used when adding a purchase and when recategorising.
+ */
+export function CategoryPicker({ open, onClose, onPick, title = 'Choose a category', allowNone, value, first = 'expense', suggested }: { open: boolean; onClose: () => void; onPick: (c: Category | null) => void; title?: string; allowNone?: boolean; value?: number | null; first?: Kind; suggested?: number[] }) {
   const { data } = useCategories();
   const [q, setQ] = useState('');
   useEffect(() => { if (open) setQ(''); }, [open]);
   const showIncome = useShowIncome();
-  const list = useMemo(() => (data ?? []).filter((c) => c.name.toLowerCase().includes(q.toLowerCase()) && (showIncome || c.kind !== 'income')), [data, q, showIncome]);
+  const needle = q.trim().toLowerCase();
+  const list = useMemo(() => (data ?? []).filter((c) => c.name.toLowerCase().includes(needle) && (showIncome || c.kind !== 'income')), [data, needle, showIncome]);
+  const popular = useMemo(() => (suggested ?? []).map((id) => list.find((c) => c.id === id)).filter(Boolean) as Category[], [suggested, list]);
   const [making, setMaking] = useState<string | null>(null);
-  const exact = (data ?? []).some((c) => c.name.toLowerCase() === q.trim().toLowerCase());
+  const exact = (data ?? []).some((c) => c.name.toLowerCase() === needle);
+  const order = [first, ...(['expense', 'income', 'transfer'] as Kind[]).filter((k) => k !== first)];
+  const grid = 'grid grid-cols-4 gap-2';
   return (
     <>
     <Modal open={open && making === null} onClose={onClose} title={title} size="sm">
       <div className="sticky top-0 z-10 bg-surface pb-3 -mx-1 px-1"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input autoFocus={finePointer()} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories" className="pl-9" enterKeyHint="search" /></div></div>
-      <div className="-mx-1 px-1">
-        {allowNone && !q && <button onClick={() => onPick(null)} className="w-full text-left rounded-lg px-2.5 py-2 text-sm text-muted hover:bg-surface-2">Uncategorized</button>}
-        {(['expense', 'income', 'transfer'] as Kind[]).map((k) => {
+      <div role="listbox" aria-label="Categories" className="pb-2">
+        {allowNone && !needle && (
+          <button type="button" onClick={() => onPick(null)} className={cx('press w-full mb-3 h-11 rounded-2xl border text-sm font-medium', value == null ? 'border-brand text-brand bg-brand-soft' : 'border-line text-muted')}>No category</button>
+        )}
+        {!needle && popular.length > 0 && (
+          <div className="mb-4">
+            <p className="text-[11px] uppercase tracking-wide font-semibold text-subtle px-0.5 pb-1.5">Most used</p>
+            <div className={grid}>{popular.map((c) => <CategoryTile key={c.id} c={c} on={c.id === value} onClick={() => onPick(c)} />)}</div>
+          </div>
+        )}
+        {order.map((k) => {
           const items = list.filter((c) => c.kind === k);
           if (!items.length) return null;
           return (
-            <div key={k} className="mb-2">
-              <p className="text-[11px] uppercase tracking-wide font-semibold text-subtle px-2.5 py-1.5">{KIND_LABEL[k]}</p>
-              {items.map((c) => (
-                <button key={c.id} onClick={() => onPick(c)} className="press w-full flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[15px] hover:bg-surface-2 active:bg-surface-2 text-left">
-                  <span className="size-7 rounded-lg grid place-items-center text-white shrink-0" style={{ background: c.color }}><Icon name={c.icon} size={14} /></span>{c.name}
-                </button>
-              ))}
+            <div key={k} className="mb-4">
+              <p className="text-[11px] uppercase tracking-wide font-semibold text-subtle px-0.5 pb-1.5">{!needle && popular.length > 0 && k === first ? `All ${KIND_LABEL[k].toLowerCase()}` : KIND_LABEL[k]}</p>
+              <div className={grid}>{items.map((c) => <CategoryTile key={c.id} c={c} on={c.id === value} onClick={() => onPick(c)} />)}</div>
             </div>
           );
         })}
-        {!list.length && <p className="text-sm text-muted text-center py-6">No match.</p>}
-        <button onClick={() => setMaking(q.trim())} className="w-full flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-brand font-medium hover:bg-surface-2 text-left mt-1">
-          <span className="size-7 rounded-lg grid place-items-center bg-brand-soft shrink-0">＋</span>{q.trim() && !exact ? `Create “${q.trim()}”` : 'New category'}
+        {!list.length && <p className="text-sm text-muted text-center py-6">Nothing called that yet.</p>}
+        <button type="button" onClick={() => setMaking(q.trim())} className="press w-full h-12 rounded-2xl border border-dashed border-subtle/60 text-brand font-medium text-sm inline-flex items-center justify-center gap-2">
+          <span className="text-lg leading-none">＋</span>{q.trim() && !exact ? `Create “${q.trim()}”` : 'New category'}
         </button>
       </div>
     </Modal>

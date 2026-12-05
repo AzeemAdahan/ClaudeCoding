@@ -8,7 +8,7 @@ import { addDaysISO, fmtD, fmtDate, money, pct, relDay, todayISO } from '../lib/
 import { Icon } from '../lib/icons';
 import { useGrow, useSwipe } from '../lib/motion';
 import { CountUp } from '../components/CountUp';
-import { openQuickAdd, useShowIncome } from '../lib/store';
+import { openQuickAdd, setQuickAddDate, useShowIncome } from '../lib/store';
 import type { CalendarMonth, Tx } from '../lib/types';
 import { Button, Card, Field, Input, Modal, Skeleton, Textarea, cx } from '../components/ui';
 import { SwipeRow, useTxSwipe } from '../components/SwipeRow';
@@ -34,6 +34,8 @@ export function Calendar() {
   const [jump, setJump] = useState(false);
   const [open, setOpen] = useState<Tx | null>(null);
   const [cat, setCat] = useState<number | null>(null);
+  // The + button anywhere in the app starts on the day you are looking at.
+  useEffect(() => { setQuickAddDate(sel); return () => setQuickAddDate(null); }, [sel]);
   const month = sel.slice(0, 7);
   const swipeTx = useTxSwipe((t) => setOpen(t));
   const gridRef = useRef<HTMLDivElement>(null);
