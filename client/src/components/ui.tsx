@@ -157,8 +157,9 @@ export function Field({ label, hint, error, children, className }: { label?: str
     </label>
   );
 }
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => <input ref={ref} className={cx(control, className)} {...p} />);
-export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => <textarea ref={ref} className={cx(control, 'h-auto py-2.5 min-h-20', className)} {...p} />);
+// autoFocus only where there is a mouse: on a phone it throws the keyboard over a sheet before you asked for it.
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, autoFocus, ...p }, ref) => <input ref={ref} className={cx(control, className)} autoFocus={autoFocus && finePointer()} {...p} />);
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, autoFocus, ...p }, ref) => <textarea ref={ref} className={cx(control, 'h-auto py-2.5 min-h-20', className)} autoFocus={autoFocus && finePointer()} {...p} />);
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { compact?: boolean }>(({ className, children, compact, ...p }, ref) => (
   <div className="relative">
     <select ref={ref} className={cx(control, 'appearance-none pr-9 cursor-pointer', compact && 'h-9 text-[13px] rounded-xl', className)} {...p}>{children}</select>
@@ -226,14 +227,41 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
 }
 
 /* ---------- Overlays ---------- */
+// One lock shared by every open sheet. iOS ignores overflow:hidden on the body, so the page is pinned in place instead,
+// which stops the screen behind a sheet from scrolling and leaves the sheet's own list free to scroll.
+let locks = 0, savedY = 0;
 function useLockScroll(on: boolean) {
   useEffect(() => {
     if (!on) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
+    if (locks++ === 0) {
+      savedY = window.scrollY;
+      const b = document.body.style;
+      b.position = 'fixed'; b.top = `-${savedY}px`; b.left = '0'; b.right = '0'; b.overflow = 'hidden';
+    }
+    return () => {
+      if (--locks === 0) {
+        const b = document.body.style;
+        b.position = ''; b.top = ''; b.left = ''; b.right = ''; b.overflow = '';
+        window.scrollTo(0, savedY);
+      }
+    };
   }, [on]);
 }
+
+// Keep sheets above the iPhone keyboard: --kb is how much of the screen the keyboard covers, --vvh what is left.
+if (typeof window !== 'undefined' && window.visualViewport) {
+  const vv = window.visualViewport;
+  const set = () => {
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty('--kb', `${kb > 60 ? kb : 0}px`);
+    document.documentElement.style.setProperty('--vvh', `${vv.height}px`);
+  };
+  vv.addEventListener('resize', set); vv.addEventListener('scroll', set); set();
+}
+
+/** Desktop gets focus in the first field; on a phone that would throw the keyboard over half the sheet. */
+export const finePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
+
 function useEsc(on: boolean, fn: () => void) {
   useEffect(() => {
     if (!on) return;
@@ -243,24 +271,44 @@ function useEsc(on: boolean, fn: () => void) {
   }, [on, fn]);
 }
 
+/** Drag the top of a sheet down to dismiss it, like iOS. */
+function useDragDismiss(onClose: () => void) {
+  const [dy, setDy] = useState(0);
+  const start = useRef<number | null>(null), cur = useRef(0);
+  return {
+    dy,
+    handlers: {
+      onTouchStart: (e: React.TouchEvent) => { start.current = e.touches[0].clientY; cur.current = 0; },
+      onTouchMove: (e: React.TouchEvent) => { if (start.current == null) return; cur.current = Math.max(0, e.touches[0].clientY - start.current); setDy(cur.current); },
+      onTouchEnd: () => { const d = cur.current; start.current = null; cur.current = 0; setDy(0); if (d > 90) onClose(); },
+    },
+  };
+}
+
 export function Modal({ open, onClose, title, description, children, footer, size = 'md' }: { open: boolean; onClose: () => void; title: string; description?: ReactNode; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   useLockScroll(open); useEsc(open, onClose);
   const titleId = useId();
+  const drag = useDragDismiss(onClose);
   if (!open) return null;
-  const w = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }[size];
+  const w = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: 'sm:max-w-4xl' }[size];
   return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" style={{ paddingBottom: 'var(--kb, 0px)' }}>
       <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] anim-fade" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('relative w-full bg-surface border border-line sm:rounded-3xl rounded-t-3xl shadow-2xl anim-pop max-h-[92dvh] flex flex-col', w)}>
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
-          <div>
-            <h2 id={titleId} className="text-lg font-semibold tracking-tight">{title}</h2>
-            {description && <p className="text-sm text-muted mt-0.5">{description}</p>}
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
+        className={cx('sheet relative w-full bg-surface border border-line rounded-t-[28px] sm:rounded-3xl shadow-2xl anim-sheet flex flex-col overflow-hidden', w)}
+        style={{ transform: drag.dy ? `translateY(${drag.dy}px)` : undefined, transition: drag.dy ? 'none' : 'transform .25s cubic-bezier(.2,.7,.2,1)' }}>
+        <div className="shrink-0 touch-none" {...drag.handlers}>
+          <div className="sm:hidden flex justify-center pt-2"><span className="h-[5px] w-9 rounded-full bg-line" /></div>
+          <div className="flex items-start justify-between gap-4 px-5 pt-3 sm:pt-5 pb-3">
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-lg font-semibold tracking-tight">{title}</h2>
+              {description && <p className="text-sm text-muted mt-0.5">{description}</p>}
+            </div>
+            <IconButton label="Close" onClick={onClose} size="sm" className="-mr-1 -mt-1 shrink-0 bg-surface-2 rounded-full"><X size={17} /></IconButton>
           </div>
-          <IconButton label="Close" onClick={onClose} size="sm" className="-mr-1 -mt-1"><X size={18} /></IconButton>
         </div>
-        <div className="px-5 pb-5 overflow-y-auto flex-1">{children}</div>
-        {footer && <div className="px-5 py-4 border-t border-line flex justify-end gap-2 bg-surface-2/40 sm:rounded-b-2xl">{footer}</div>}
+        <div className={cx('sheet-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-5', footer ? 'pb-5' : 'pb-safe')}>{children}</div>
+        {footer && <div className="shrink-0 px-5 pt-3.5 pb-safe border-t border-line flex justify-end gap-2 bg-surface-2/40">{footer}</div>}
       </div>
     </div>, document.body);
 }
@@ -269,15 +317,15 @@ export function Drawer({ open, onClose, title, children, footer }: { open: boole
   useLockScroll(open); useEsc(open, onClose);
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-50">
+    <div className="fixed inset-0 z-50" style={{ paddingBottom: 'var(--kb, 0px)' }}>
       <div className="absolute inset-0 bg-black/40 anim-fade" onClick={onClose} />
-      <aside role="dialog" aria-modal="true" aria-label={title} className="absolute right-0 top-0 h-full w-full sm:w-[440px] bg-surface border-l border-line shadow-2xl anim-slide flex flex-col">
-        <div className="flex items-center justify-between px-5 h-16 border-b border-line shrink-0">
+      <aside role="dialog" aria-modal="true" aria-label={title} className="absolute right-0 top-0 bottom-[var(--kb,0px)] w-full sm:w-[440px] bg-surface border-l border-line shadow-2xl anim-slide flex flex-col">
+        <div className="flex items-center justify-between px-5 border-b border-line shrink-0" style={{ paddingTop: 'env(safe-area-inset-top)', minHeight: 'calc(4rem + env(safe-area-inset-top))' }}>
           <h2 className="font-semibold">{title}</h2>
-          <IconButton label="Close" onClick={onClose}><X size={18} /></IconButton>
+          <IconButton label="Close" onClick={onClose} className="bg-surface-2 rounded-full"><X size={18} /></IconButton>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
-        {footer && <div className="px-5 py-4 border-t border-line flex gap-2 justify-between">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">{children}</div>
+        {footer && <div className="shrink-0 px-5 pt-3.5 pb-safe border-t border-line flex gap-2 justify-between">{footer}</div>}
       </aside>
     </div>, document.body);
 }
@@ -321,9 +369,9 @@ export function Menu({ trigger, items, align = 'right', label = 'More actions' }
 export function ToastHost() {
   const toasts = useToasts();
   return createPortal(
-    <div className="fixed z-[60] bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:right-4 sm:translate-x-0 flex flex-col gap-2 w-[min(92vw,380px)] pointer-events-none" aria-live="polite">
+    <div className="fixed z-[60] left-1/2 -translate-x-1/2 sm:left-auto sm:right-4 sm:translate-x-0 sm:bottom-4 flex flex-col gap-2 w-[min(92vw,380px)] pointer-events-none" style={{ top: matchMedia('(min-width: 640px)').matches ? undefined : 'calc(env(safe-area-inset-top) + 8px)' }} aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="pointer-events-auto anim-pop flex items-start gap-3 rounded-xl border border-line bg-surface shadow-xl px-4 py-3 text-sm">
+        <div key={t.id} className="pointer-events-auto anim-pop flex items-start gap-3 rounded-2xl border border-line bg-surface/95 backdrop-blur-xl shadow-xl px-4 py-3 text-sm" onClick={() => dismiss(t.id)}>
           <span className={cx('mt-0.5 size-5 rounded-full grid place-items-center shrink-0 text-on-brand', t.kind === 'error' ? 'bg-neg' : t.kind === 'success' ? 'bg-pos' : 'bg-brand')}>
             {t.kind === 'error' ? <X size={12} strokeWidth={3} /> : <Check size={12} strokeWidth={3} />}
           </span>

@@ -119,6 +119,15 @@ body {
 @keyframes slide-prev { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
 .slide-next { animation: slide-next .28s cubic-bezier(.2,.7,.2,1) both; }
 .slide-prev { animation: slide-prev .28s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.anim-sheet { animation: sheet-in .3s cubic-bezier(.2,.8,.2,1) both; }
+/* Sheets never run past the screen, or under the keyboard, or into the notch. */
+.sheet { max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top) - 10px); }
+@media (min-width: 640px) { .sheet { max-height: min(90dvh, calc(var(--vvh, 100dvh) - 32px)); } }
+.sheet-body { -webkit-overflow-scrolling: touch; }
+/* iOS zooms the page into any field with text under 16px. Phones get 16px fields so nothing jumps. */
+@media (pointer: coarse) { input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; } }
+.pb-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .anim-up { animation: fade-up .35s cubic-bezier(.2,.7,.2,1) both; }
 .anim-fade { animation: fade-in .2s ease both; }
 .anim-pop { animation: pop .18s cubic-bezier(.2,.7,.2,1) both; }

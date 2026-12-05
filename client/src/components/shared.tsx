@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useAccounts, useAction, useCategories } from '../lib/hooks';
 import type { Category, Kind } from '../lib/types';
 import { EMOJI_SETS, ICONS, ICON_CHOICES, ICON_GROUPS, Icon, isEmoji } from '../lib/icons';
-import { Button, Field, Input, Modal, Segmented, Select, cx } from './ui';
+import { Button, Field, Input, Modal, Segmented, Select, cx, finePointer } from './ui';
 
 export function useDebounced<T>(value: T, ms = 250): T {
   const [v, setV] = useState(value);
@@ -77,8 +77,8 @@ export function CategoryPicker({ open, onClose, onPick, title = 'Choose a catego
   return (
     <>
     <Modal open={open && making === null} onClose={onClose} title={title} size="sm">
-      <div className="relative mb-3"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories" className="pl-9" /></div>
-      <div className="max-h-[50vh] overflow-y-auto -mx-1 px-1">
+      <div className="sticky top-0 z-10 bg-surface pb-3 -mx-1 px-1"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input autoFocus={finePointer()} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search categories" className="pl-9" enterKeyHint="search" /></div></div>
+      <div className="-mx-1 px-1">
         {allowNone && !q && <button onClick={() => onPick(null)} className="w-full text-left rounded-lg px-2.5 py-2 text-sm text-muted hover:bg-surface-2">Uncategorized</button>}
         {(['expense', 'income', 'transfer'] as Kind[]).map((k) => {
           const items = list.filter((c) => c.kind === k);
@@ -87,7 +87,7 @@ export function CategoryPicker({ open, onClose, onPick, title = 'Choose a catego
             <div key={k} className="mb-2">
               <p className="text-[11px] uppercase tracking-wide font-semibold text-subtle px-2.5 py-1.5">{KIND_LABEL[k]}</p>
               {items.map((c) => (
-                <button key={c.id} onClick={() => onPick(c)} className="w-full flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm hover:bg-surface-2 text-left">
+                <button key={c.id} onClick={() => onPick(c)} className="press w-full flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[15px] hover:bg-surface-2 active:bg-surface-2 text-left">
                   <span className="size-7 rounded-lg grid place-items-center text-white shrink-0" style={{ background: c.color }}><Icon name={c.icon} size={14} /></span>{c.name}
                 </button>
               ))}
