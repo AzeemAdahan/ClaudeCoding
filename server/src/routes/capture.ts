@@ -80,7 +80,7 @@ export function captureTransaction(db: DB, user: { id: number; capture_account_i
   // The same tap can fire twice, and the same screenshot can be uploaded twice. Treat those as one.
   const window = source === 'screenshot' ? "-1 day" : "-10 minutes";
   const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and date=? and needs_review=1 and created_at > datetime('now','${window}')${sameBatch.length ? ` and id not in (${sameBatch.join(',')})` : ''}`, user.id, acct.id, amount, merchant, date);
-  if (dup) return { ok: true, duplicate: true, id: dup.id, merchant, amount: amount / 100, date, account: acct.name };
+  if (dup) return { ok: true, duplicate: true, id: dup.id, merchant, amount: amount / 100, date, account: acct.name, account_id: acct.id };
 
   const sug = suggestCategory(db, user.id, { name: rawMerchant, merchant, amount });
   const cat = sug.category_id;
@@ -90,7 +90,7 @@ export function captureTransaction(db: DB, user: { id: number; capture_account_i
   const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, cat_source, notes, is_manual, needs_review, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,?,1,1,?,?)`,
     user.id, acct.id, date, amount, rawMerchant, merchant, cat, sug.source, source === 'screenshot' ? 'Captured from screenshot' : text ? 'Captured from alert' : 'Captured from iPhone', trip?.id ?? null, trip ? guessTripCat(catName) : null);
   run(db, 'update accounts set balance = balance + ? where id=?', amount, acct.id);
-  return { ok: true, id: row.id, merchant, amount: amount / 100, date, account: acct.name, categorized: cat != null, category: catName, cat_source: sug.source, trip: trip?.id ?? null };
+  return { ok: true, id: row.id, merchant, amount: amount / 100, date, account: acct.name, account_id: acct.id, category_id: cat, categorized: cat != null, category: catName, cat_source: sug.source, trip: trip?.id ?? null };
 }
 
 export const newCaptureToken = () => 'ledger_' + randomToken(24);

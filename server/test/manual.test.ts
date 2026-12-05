@@ -407,6 +407,20 @@ test('screenshot capture matches a named card, reads the date and dedupes', asyn
   assert.equal((await api('/transactions/capture', { body: { text: 'no money in this one' } })).status, 400);
 });
 
+test('a scanned transaction can be moved to the right card afterwards', async () => {
+  const accts = (await api('/accounts')).json.accounts.filter((a: any) => !a.item_id && !a.is_hidden);
+  const r = await api('/transactions/capture-many', { body: { text: 'Fix Me Diner  -$21.00' } });
+  const it = r.json.items[0];
+  assert.ok(it.account_id, 'the card it picked comes back with its id');
+  const other = accts.find((a: any) => a.id !== it.account_id);
+  const bal = async (id: number) => (await api('/accounts')).json.accounts.find((a: any) => a.id === id).balance;
+  const [b1, b2] = [await bal(it.account_id), await bal(other.id)];
+  const p = await api(`/transactions/${it.id}`, { method: 'PATCH', body: { account_id: other.id, merchant: 'Fixed Diner', amount: -2500, date: '2026-01-02' } });
+  assert.equal(p.status, 200, p.text);
+  assert.equal(await bal(it.account_id), b1 + 2100, 'the first card gets its money back');
+  assert.equal(await bal(other.id), b2 - 2500, 'the right card takes the new amount');
+});
+
 test('one screenshot with many transactions files every one', async () => {
   const list = [
     'Recent activity', 'Dec 4', "Blue Cafe  -$8.40", "Corner Market  -$54.12", 'Dec 3', 'Streamly  -$15.49', 'Payroll deposit  +$2,500.00', 'Available balance $4,100.00',
