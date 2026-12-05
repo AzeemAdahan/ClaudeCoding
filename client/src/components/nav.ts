@@ -1,4 +1,4 @@
-import { ArrowLeftRight, FileSpreadsheet, BarChart3, Calculator, CalendarCheck, Landmark, LayoutGrid, LineChart, PiggyBank, Plane, Repeat, Tags, Target, TrendingDown, Users } from 'lucide-react';
+import { ArrowLeftRight, CalendarDays, FileSpreadsheet, BarChart3, Calculator, CalendarCheck, Landmark, LayoutGrid, LineChart, PiggyBank, Plane, Repeat, Tags, Target, TrendingDown, Users } from 'lucide-react';
 
 export interface NavItem { to: string; label: string; desc: string; icon: typeof Plane; end?: boolean; needsIncome?: boolean }
 
@@ -6,7 +6,8 @@ export interface NavItem { to: string; label: string; desc: string; icon: typeof
 export const NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Money', items: [
     { to: '/', label: 'Plan', desc: 'Your day, bills due and what is safe to spend', icon: CalendarCheck, end: true },
-    { to: '/transactions', label: 'Activity', desc: 'Every purchase, searchable', icon: ArrowLeftRight },
+    { to: '/calendar', label: 'Calendar', desc: 'Spending by day, week and month', icon: CalendarDays },
+    { to: '/transactions', label: 'All transactions', desc: 'Every purchase, searchable', icon: ArrowLeftRight },
     { to: '/budgets', label: 'Budgets', desc: 'Monthly limits for each category', icon: PiggyBank },
     { to: '/accounts', label: 'Cards and accounts', desc: 'Amex Gold, checking, cash and more', icon: Landmark },
   ] },

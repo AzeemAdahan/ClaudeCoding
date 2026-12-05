@@ -24,7 +24,7 @@ export function More() {
 
       {NAV.map((g) => {
         // The tab bar already holds Plan, Activity and Budgets.
-        const items = g.items.filter((i) => (showIncome || !i.needsIncome) && !['/', '/transactions', '/budgets'].includes(i.to));
+        const items = g.items.filter((i) => (showIncome || !i.needsIncome) && !['/', '/calendar', '/transactions', '/budgets'].includes(i.to));
         if (!items.length) return null;
         return (
           <section key={g.group} className="mt-6">

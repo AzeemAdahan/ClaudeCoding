@@ -115,6 +115,10 @@ body {
 @keyframes slide-in-right { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes slide-next { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes slide-prev { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+.slide-next { animation: slide-next .28s cubic-bezier(.2,.7,.2,1) both; }
+.slide-prev { animation: slide-prev .28s cubic-bezier(.2,.7,.2,1) both; }
 .anim-up { animation: fade-up .35s cubic-bezier(.2,.7,.2,1) both; }
 .anim-fade { animation: fade-in .2s ease both; }
 .anim-pop { animation: pop .18s cubic-bezier(.2,.7,.2,1) both; }

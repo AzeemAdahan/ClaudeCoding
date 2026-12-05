@@ -1,5 +1,6 @@
 import { downloadApi } from '../lib/files';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ViewSwitch } from '../components/ViewSwitch';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
@@ -66,6 +67,7 @@ export function Transactions() {
 
   return (
     <div className="pb-24">
+      <div className="mb-3"><ViewSwitch current="list" /></div>
       <PageHeader title="Transactions" sub={data ? `${data.total.toLocaleString()} ${filtered ? 'matching' : 'in this period'}` : ' '}
         actions={<>
           <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan</Button>
@@ -170,7 +172,7 @@ export function Transactions() {
 }
 
 /* ---------- Detail drawer ---------- */
-function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
+export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
   const [merchant, setMerchant] = useState('');
   const [notes, setNotes] = useState('');
   const [tags, setTags] = useState('');

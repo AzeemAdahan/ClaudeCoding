@@ -3,8 +3,9 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
-import { HttpError, id, parse } from '../util.js';
-import { KIND } from '../sql.js';
+import { HttpError, addDays, addMonths, id, monthEnd, monthStart, parse, parseDate, today } from '../util.js';
+import { KIND, TX_FROM, TX_OK } from '../sql.js';
+import { advance } from '../recurring.js';
 import { guessTripCat } from '../trips.js';
 import { captureMany, captureTransaction } from './capture.js';
 import { cleanMerchant } from '../categories.js';
@@ -69,6 +70,61 @@ export function transactionsRouter({ db }: Ctx) {
         coalesce(sum(case when ${KIND}='expense' and t.excluded=0 then -t.amount end),0) spending
       from ${FROM} where ${where}`, ...params);
     res.json({ items, total: sums.n, income: sums.income, spending: sums.spending });
+  });
+
+  /** One month at a glance: spending per day and per category, the weekday pattern, and bills still to come. */
+  r.get('/calendar', (req, res) => {
+    const userId = uid(req);
+    const now = today();
+    const month = String(req.query.month ?? now.slice(0, 7));
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month must look like 2026-12');
+    const from = `${month}-01`, to = monthEnd(from);
+    const prevFrom = monthStart(addMonths(from, -1, 1)), prevTo = monthEnd(prevFrom);
+    const incomeOn = req.query.income === '1';
+
+    const days = all<any>(db, `select t.date, coalesce(sum(case when ${KIND}='expense' then -t.amount end),0) spent,
+        coalesce(sum(case when ${KIND}='income' then t.amount end),0) income, sum(case when ${KIND}<>'transfer' then 1 else 0 end) count
+      from ${TX_FROM} where ${TX_OK} and t.date between ? and ? group by t.date order by t.date`, userId, from, to)
+      .map((d) => ({ date: d.date, spent: d.spent, income: incomeOn ? d.income : 0, count: d.count }));
+
+    const categories = all<any>(db, `select c.id category_id, coalesce(c.name,'Uncategorized') name, coalesce(c.color,'#8b95a7') color, coalesce(c.icon,'circle-help') icon,
+        sum(-t.amount) amount, count(*) count from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? group by c.id order by amount desc`, userId, from, to)
+      .filter((c) => c.amount > 0);
+    const catTotal = categories.reduce((n, c) => n + c.amount, 0);
+    categories.forEach((c) => { c.pct = catTotal ? c.amount / catTotal : 0; });
+
+    const spent = days.reduce((n, d) => n + d.spent, 0);
+    const income = days.reduce((n, d) => n + d.income, 0);
+    const prev = get<any>(db, `select coalesce(sum(-t.amount),0) spent from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ?`, userId, prevFrom, prevTo);
+
+    // Weekday pattern: average spend on each weekday, over the weekdays that have already happened this month.
+    const through = now < from ? from : now > to ? to : now;
+    const dow = (iso: string) => (parseDate(iso).getDay() + 6) % 7; // Monday first
+    const sums = Array(7).fill(0), seen = Array(7).fill(0);
+    for (let d = from; d <= through; d = addDays(d, 1)) seen[dow(d)]++;
+    for (const d of days) if (d.date <= through) sums[dow(d.date)] += d.spent;
+    const weekdays = sums.map((total, i) => ({ dow: i, total, avg: seen[i] ? Math.round(total / seen[i]) : 0 }));
+
+    const elapsed = now < from ? 0 : now > to ? parseDate(to).getDate() : parseDate(now).getDate();
+    const top = days.length ? days.reduce((a, b) => (b.spent > a.spent ? b : a)) : null;
+    const biggest = get<any>(db, `select t.merchant, -t.amount amount, t.date from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? order by t.amount asc limit 1`, userId, from, to);
+
+    // Bills still to come, so empty future days are not mistaken for free ones.
+    const bills: { date: string; name: string; amount: number; kind: string; recurring_id: number }[] = [];
+    for (const it of all<any>(db, `select id, name, kind, amount, frequency, next_due from recurring where user_id=? and status='active'`, userId)) {
+      let d = it.next_due as string, guard = 0;
+      while (d <= to && guard++ < 80) {
+        if (d >= from && d >= now) bills.push({ date: d, name: it.name, amount: it.amount, kind: it.kind, recurring_id: it.id });
+        d = advance(d, it.frequency);
+      }
+    }
+    bills.sort((a, b) => a.date.localeCompare(b.date));
+
+    res.json({
+      month, from, to, today: now, spent, income, count: days.reduce((n, d) => n + d.count, 0), prev_spent: prev.spent,
+      avg_day: elapsed ? Math.round(spent / elapsed) : 0, days_elapsed: elapsed, biggest_day: top && top.spent > 0 ? { date: top.date, spent: top.spent } : null, biggest, days, categories, weekdays,
+      bills: bills.filter((b) => (incomeOn ? true : b.kind !== 'income')),
+    });
   });
 
   r.get('/export.csv', (req, res) => {

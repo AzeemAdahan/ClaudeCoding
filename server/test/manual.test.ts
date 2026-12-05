@@ -619,3 +619,34 @@ test('receipt pictures attach, load, delete and survive a backup', async () => {
   await api(`/transactions/${back.id}`, { method: 'DELETE' });
   assert.equal((await api(`/receipts/${up.json.id}`)).status, 404, 'pictures go with their purchase');
 });
+
+test('calendar month: per-day spending, categories, weekday pattern and last month comparison', async () => {
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const add = (date: string, amount: number, name: string) => api('/transactions', { body: { account_id: chk.id, date, amount, name } });
+  await add('2019-02-10', -2500, 'Zq Prior Month');
+  await add('2019-03-04', -1200, 'Zq Cafe One');
+  await add('2019-03-04', -800, 'Zq Cafe Two');
+  await add('2019-03-10', -5000, 'Zq Big Shop');
+  await add('2019-03-05', 9000, 'Zq Paycheck');
+
+  assert.equal((await api('/transactions/calendar?month=nope')).status, 400);
+  const m = (await api('/transactions/calendar?month=2019-03')).json;
+  assert.equal(m.spent, 7000);
+  assert.equal(m.income, 0, 'income stays out unless asked for');
+  assert.equal(m.prev_spent, 2500);
+  const d4 = m.days.find((d: any) => d.date === '2019-03-04');
+  assert.equal(d4.spent, 2000);
+  assert.equal(d4.count, 2);
+  assert.equal(m.biggest_day.date, '2019-03-10');
+  assert.equal(m.biggest.merchant.length > 0, true);
+  assert.equal(m.weekdays.length, 7);
+  assert.equal(m.weekdays.reduce((n: number, w: any) => n + w.total, 0), 7000);
+  assert.equal(m.categories.reduce((n: number, c: any) => n + c.amount, 0), 7000);
+  assert.ok(Math.abs(m.categories.reduce((n: number, c: any) => n + c.pct, 0) - 1) < 1e-9);
+  assert.equal(m.days_elapsed, 31, 'a finished month counts every day');
+
+  const withIncome = (await api('/transactions/calendar?month=2019-03&income=1')).json;
+  assert.equal(withIncome.income, 9000);
+  assert.equal(withIncome.days.find((d: any) => d.date === '2019-03-05').income, 9000);
+  assert.ok((await api('/transactions/calendar')).json.month.length === 7, 'defaults to this month');
+});

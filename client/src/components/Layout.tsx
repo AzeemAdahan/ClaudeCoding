@@ -96,18 +96,20 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 const TABS = [
-  { to: '/', label: 'Plan', icon: CalendarCheck, end: true },
-  { to: '/transactions', label: 'Activity', icon: ArrowLeftRight },
-  { to: '/budgets', label: 'Budgets', icon: PiggyBank },
-  { to: '/more', label: 'More', icon: MoreHorizontal },
+  { to: '/', label: 'Plan', icon: CalendarCheck, end: true, roots: ['/'] },
+  { to: '/calendar', label: 'Activity', icon: ArrowLeftRight, roots: ['/calendar', '/transactions'] },
+  { to: '/budgets', label: 'Budgets', icon: PiggyBank, roots: ['/budgets'] },
+  { to: '/more', label: 'More', icon: MoreHorizontal, roots: ['/more'] },
 ] as const;
-const TAB_ROOTS = TABS.map((t) => t.to);
+const TAB_ROOTS: string[] = TABS.flatMap((t) => [...t.roots]);
 
 /** A floating glass tab bar with the add button beside it, the way iOS 26 lays out its own apps. */
 function BottomBar() {
   const loc = useLocation();
   // Anything opened from More still lights up the More tab.
-  const current = (t: (typeof TABS)[number]) => (t.to === '/' ? loc.pathname === '/' : t.to === '/more' ? !TAB_ROOTS.slice(0, 3).some((r) => r !== '/' ? loc.pathname.startsWith(r) : loc.pathname === '/') : loc.pathname.startsWith(t.to));
+  const firstThree = TABS.slice(0, 3).flatMap((t) => [...t.roots]);
+  const inFirst = (p: string) => firstThree.some((r) => (r === '/' ? p === '/' : p.startsWith(r)));
+  const current = (t: (typeof TABS)[number]) => (t.to === '/more' ? !inFirst(loc.pathname) : t.roots.some((r) => (r === '/' ? loc.pathname === '/' : loc.pathname.startsWith(r))));
   return (
     <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 px-4 pointer-events-none" style={{ paddingBottom: 'max(env(safe-area-inset-bottom), 14px)' }} aria-label="Tabs">
       <div className="pointer-events-auto mx-auto max-w-md flex items-center gap-3">
@@ -135,7 +137,7 @@ function BackButton() {
 
 export function Shell() {
   const loc = useLocation();
-  const isRoot = TAB_ROOTS.includes(loc.pathname as (typeof TAB_ROOTS)[number]);
+  const isRoot = TAB_ROOTS.includes(loc.pathname);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [loc.pathname]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {

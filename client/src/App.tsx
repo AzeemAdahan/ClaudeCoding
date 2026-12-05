@@ -10,6 +10,7 @@ import { SignIn, signInWithPlaid } from './pages/SignIn';
 import { Skeleton, ToastHost } from './components/ui';
 import { Dashboard } from './pages/Dashboard';
 import { Transactions } from './pages/Transactions';
+import { Calendar } from './pages/Calendar';
 import { Accounts } from './pages/Accounts';
 import { AccountDetail } from './pages/AccountDetail';
 import { DataPage } from './pages/DataPage';
@@ -56,6 +57,7 @@ function Gate() {
         <Route path="capture" element={<CaptureLink />} />
         <Route path="trips" element={<Trips />} />
         <Route path="trips/:id" element={<TripDetailPage />} />
+        <Route path="calendar" element={<Calendar />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="accounts/:id" element={<AccountDetail />} />

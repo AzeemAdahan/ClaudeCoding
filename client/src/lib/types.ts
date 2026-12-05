@@ -96,3 +96,12 @@ export interface CardsOverview {
   totals: { owed: number; limit: number; utilization: number | null; month_spent: number }; next_due: { id: number; name: string; next_due: string; days_to_due: number; owed: number } | null;
 }
 export interface Iou { id: number; person: string; amount: number; note: string; date: string; settled: number }
+
+export interface CalendarMonth {
+  month: string; from: string; to: string; today: string; spent: number; income: number; count: number; prev_spent: number; avg_day: number; days_elapsed: number;
+  biggest_day: { date: string; spent: number } | null; biggest: { merchant: string; amount: number; date: string } | null;
+  days: { date: string; spent: number; income: number; count: number }[];
+  categories: { category_id: number | null; name: string; color: string; icon: string; amount: number; count: number; pct: number }[];
+  weekdays: { dow: number; total: number; avg: number }[];
+  bills: { date: string; name: string; amount: number; kind: string; recurring_id: number }[];
+}
