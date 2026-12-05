@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useApi } from '../lib/hooks';
-import { fmtDate, money } from '../lib/format';
+import { fmtD, fmtDate, money } from '../lib/format';
 import { useGrow } from '../lib/motion';
 import type { WeekRecap as Recap } from '../lib/types';
 import { cx } from './ui';
@@ -63,7 +63,7 @@ export function WeekRecap() {
 
       <ul className="mt-4 space-y-2 text-[14px]">
         {t && <li className="flex gap-2"><span className="size-2 rounded-full mt-[7px] shrink-0" style={{ background: t.color }} /><span><b className="font-semibold">{t.name}</b> led at <span className="num">{money(t.amount, { whole: true })}</span>{t.prev > 0 && Math.abs(change) >= 500 ? <span className="text-muted">, {change > 0 ? 'up' : 'down'} <span className="num">{money(Math.abs(change), { whole: true })}</span> from last week</span> : null}.</span></li>}
-        {r.busiest && r.spent > 0 && <li className="flex gap-2"><span className="size-2 rounded-full mt-[7px] shrink-0 bg-brand" /><span>{new Date(`${r.busiest.date}T00:00`).toLocaleDateString('en-US', { weekday: 'long' })} was the big day at <span className="num">{money(r.busiest.spent, { whole: true })}</span>.</span></li>}
+        {r.busiest && r.spent > 0 && <li className="flex gap-2"><span className="size-2 rounded-full mt-[7px] shrink-0 bg-brand" /><span>{fmtD(r.busiest.date, { weekday: 'long' })} was the big day at <span className="num">{money(r.busiest.spent, { whole: true })}</span>.</span></li>}
         {r.free_days > 0 && <li className="flex gap-2"><span className="size-2 rounded-full mt-[7px] shrink-0 bg-pos" /><span>{r.free_days} no-spend {r.free_days === 1 ? 'day' : 'days'}. Nice.</span></li>}
         {r.projected != null && <li className="flex gap-2"><span className="size-2 rounded-full mt-[7px] shrink-0 bg-warn" /><span>At this pace the week lands near <span className="num font-semibold">{money(r.projected, { whole: true })}</span>.</span></li>}
       </ul>

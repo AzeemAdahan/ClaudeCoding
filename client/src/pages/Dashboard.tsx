@@ -5,9 +5,10 @@ import { Check, Copy, GripVertical, LayoutGrid, MoreHorizontal, Pencil, Plus, Re
 import { api } from '../lib/api';
 import { useAction, useDashboards, useSession } from '../lib/hooks';
 import { Icon } from '../lib/icons';
-import { timeAgo } from '../lib/format';
+import { fmtD, timeAgo } from '../lib/format';
 import type { Dashboard as DashboardT, Widget } from '../lib/types';
 import { Button, Card, ConfirmModal, EmptyState, Field, IconButton, Input, Menu, Modal, SectionTitle, Skeleton, cx } from '../components/ui';
+import { Defer } from '../components/Defer';
 import { WidgetEditor, type WidgetDraft } from '../widgets/WidgetEditor';
 import { WIDGET_BY_TYPE, isIncomeWidget, spanClass } from '../widgets/registry';
 import * as W from '../widgets/widgets';
@@ -20,7 +21,7 @@ const COMPONENTS: Record<string, FC<W.WidgetProps>> = {
   plan_today: W.PlanTodayWidget, safe_to_spend: W.SafeToSpendWidget, insights: W.InsightsWidget, forecast: W.ForecastWidget, debt_payoff: W.DebtPayoffWidget,
 };
 
-export function WidgetCard({ w, edit, dragging, onEdit, onDelete, dragProps }: { w: Widget; edit: boolean; dragging?: boolean; onEdit?: () => void; onDelete?: () => void; dragProps?: React.HTMLAttributes<HTMLDivElement> }) {
+export function WidgetCard({ w, edit, dragging, onEdit, onDelete, dragProps, eager = true }: { w: Widget; edit: boolean; dragging?: boolean; onEdit?: () => void; onDelete?: () => void; dragProps?: React.HTMLAttributes<HTMLDivElement>; eager?: boolean }) {
   const meta = WIDGET_BY_TYPE[w.type];
   const C = COMPONENTS[w.type];
   if (!meta || !C) return null;
@@ -36,7 +37,7 @@ export function WidgetCard({ w, edit, dragging, onEdit, onDelete, dragProps }: {
           </div>
         )}
         {!bare && <SectionTitle title={w.title || (w.type === 'cash_flow' && !getShowIncome() ? 'Spending by month' : meta.label)} />}
-        <div className={cx(edit && 'pointer-events-none select-none')}><C config={w.config} /></div>
+        <div className={cx(edit && 'pointer-events-none select-none')}><Defer eager={eager} minHeight={bare ? 96 : 200}><C config={w.config} /></Defer></div>
       </Card>
     </div>
   );
@@ -107,7 +108,7 @@ export function Dashboard() {
       <div className="flex flex-wrap items-end justify-between gap-3 mb-5 anim-up">
         <div>
           <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight">{greeting(session?.user?.name ?? '')}</h1>
-          <p className="text-sm text-muted mt-1">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+          <p className="text-sm text-muted mt-1">{fmtD(new Date(), { weekday: 'long', month: 'long', day: 'numeric' })}</p>
         </div>
         <div className="flex items-center gap-2">
           {hasBank && <Button size="sm" icon={<RefreshCw size={14} className={sync.isPending ? 'animate-spin' : ''} />} onClick={() => sync.mutate()} disabled={sync.isPending}>Sync</Button>}
@@ -141,8 +142,8 @@ export function Dashboard() {
         <Card><EmptyState icon={<LayoutGrid />} title="This dashboard is empty" body="Add widgets to build exactly the view you want." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => { setEdit(true); setAdding(true); }}>Add your first widget</Button>} /></Card>
       ) : (
         <div className="grid grid-cols-12 gap-4 anim-up" key={active.id}>
-          {widgets.map((w) => (
-            <WidgetCard key={w.id} w={w} edit={edit} dragging={dragId === w.id} onEdit={() => setEditing(w)} onDelete={() => setDeleting(w)}
+          {widgets.map((w, i) => (
+            <WidgetCard key={w.id} w={w} eager={i < 4} edit={edit} dragging={dragId === w.id} onEdit={() => setEditing(w)} onDelete={() => setDeleting(w)}
               dragProps={edit ? {
                 draggable: true,
                 onDragStart: (e) => { setDragId(w.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(w.id)); },

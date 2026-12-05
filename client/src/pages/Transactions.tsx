@@ -1,5 +1,5 @@
 import { downloadApi } from '../lib/files';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ViewSwitch } from '../components/ViewSwitch';
 import { SwipeRow, useTxSwipe } from '../components/SwipeRow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -77,6 +77,10 @@ export function Transactions() {
   const autoSort = useAction(() => api.post<{ checked: number; changed: number }>('/transactions/auto-categorize', {}), { onSuccess: (r) => toast.info(r.changed ? `Sorted ${r.changed} of ${r.checked} transactions` : 'Nothing new to sort. These need a category from you.') });
   const confirmAll = useAction(() => api.post('/transactions/bulk', { ids: (data?.items ?? []).map((t) => t.id), action: 'confirm' }), { success: 'Confirmed' });
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  // Rows get one stable set of callbacks that always reach the latest state, so they can skip re-rendering.
+  const latest = useRef<RowActions>(null!);
+  latest.current = { open: setOpen, toggle, confirm: (id) => confirmOne.mutate(id), swipe: swipe.props };
+  const act = useMemo<RowActions>(() => ({ open: (t) => latest.current.open(t), toggle: (id) => latest.current.toggle(id), confirm: (id) => latest.current.confirm(id), swipe: (t) => latest.current.swipe(t) }), []);
   const allOnPage = data?.items.length ? data.items.every((t) => selected.has(t.id)) : false;
   const filtered = Boolean(dq || account || category || kind || review);
   const exportPath = '/transactions/export.csv' + qs({ ...filters, q: dq });
@@ -150,21 +154,7 @@ export function Transactions() {
                     <span className="num">{money(g.items.filter((t) => t.kind !== 'transfer' && !t.excluded).reduce((s, t) => s + t.amount, 0), { sign: true })}</span>
                   </div>
                 )}
-                {g.items.map((t) => (
-                  <SwipeRow key={t.id} className="border-b border-line last:border-0" {...swipe.props(t)}>
-                  <div onClick={() => (selecting ? toggle(t.id) : setOpen(t))} className={cx('flex items-center gap-3 px-4 py-3 sm:py-2.5 cursor-pointer hover:bg-surface-2/60 transition-colors', selected.has(t.id) && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
-                    <span onClick={(e) => e.stopPropagation()} className={cx(selecting ? 'block' : 'hidden sm:block')}><Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} /></span>
-                    <CatBadge icon={t.category_icon} color={t.category_color} size={38} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[15px] sm:text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
-                      <p className="text-[13px] sm:text-xs text-muted truncate"><span className="sm:hidden">{t.category_name ?? 'No category'} · </span>{t.account_name}<span className="hidden sm:inline">{t.account_mask ? ` ··${t.account_mask}` : ''}</span>{g.date ? '' : ` · ${fmtDate(t.date)}`}{(t.receipts ?? 0) > 0 && <Paperclip size={11} className="inline ml-1.5 -mt-0.5" />}{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
-                    </div>
-                    <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>
-                    <span className={cx('num text-[15px] sm:text-sm font-semibold sm:font-medium sm:w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
-                    {review && t.needs_review ? <button onClick={(e) => { e.stopPropagation(); confirmOne.mutate(t.id); }} className="press size-9 -mr-1 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0" aria-label={`Confirm ${t.merchant}`}><Check size={16} /></button> : null}
-                  </div>
-                  </SwipeRow>
-                ))}
+                {g.items.map((t) => <TxRow key={t.id} t={t} act={act} selecting={selecting} checked={selected.has(t.id)} showDate={!g.date} review={review} />)}
               </section>
             ))}
             <div ref={more} className="px-4 py-4 border-t border-line text-[13px] text-muted text-center">
@@ -320,3 +310,23 @@ function TxForm({ open, onClose }: { open: boolean; onClose: () => void }) {
     </Modal>
   );
 }
+
+/** One purchase in the list. Memoized: after a refetch only the rows that changed draw again. */
+interface RowActions { open: (t: Tx) => void; toggle: (id: number) => void; confirm: (id: number) => void; swipe: (t: Tx) => ReturnType<ReturnType<typeof useTxSwipe>['props']> }
+const TxRow = memo(function TxRow({ t, act, selecting, checked, showDate, review }: { t: Tx; act: RowActions; selecting: boolean; checked: boolean; showDate: boolean; review: boolean }) {
+  return (
+    <SwipeRow className="border-b border-line last:border-0" {...act.swipe(t)}>
+      <div onClick={() => (selecting ? act.toggle(t.id) : act.open(t))} className={cx('flex items-center gap-3 px-4 py-3 sm:py-2.5 cursor-pointer hover:bg-surface-2/60 transition-colors', checked && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
+        <span onClick={(e) => e.stopPropagation()} className={cx(selecting ? 'block' : 'hidden sm:block')}><Checkbox checked={checked} onChange={() => act.toggle(t.id)} /></span>
+        <CatBadge icon={t.category_icon} color={t.category_color} size={38} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] sm:text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
+          <p className="text-[13px] sm:text-xs text-muted truncate"><span className="sm:hidden">{t.category_name ?? 'No category'} · </span>{t.account_name}<span className="hidden sm:inline">{t.account_mask ? ` ··${t.account_mask}` : ''}</span>{showDate ? ` · ${fmtDate(t.date)}` : ''}{(t.receipts ?? 0) > 0 && <Paperclip size={11} className="inline ml-1.5 -mt-0.5" />}{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
+        </div>
+        <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>
+        <span className={cx('num text-[15px] sm:text-sm font-semibold sm:font-medium sm:w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
+        {review && t.needs_review ? <button onClick={(e) => { e.stopPropagation(); act.confirm(t.id); }} className="press size-9 -mr-1 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0" aria-label={`Confirm ${t.merchant}`}><Check size={16} /></button> : null}
+      </div>
+    </SwipeRow>
+  );
+});

@@ -4,9 +4,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CalendarSearch, ChevronLeft, ChevronRight, NotebookPen, Paperclip, Pencil, Plus, Sparkles, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
-import { addDaysISO, fmtDate, money, pct, relDay, todayISO } from '../lib/format';
+import { addDaysISO, fmtD, fmtDate, money, pct, relDay, todayISO } from '../lib/format';
 import { Icon } from '../lib/icons';
-import { useCountUp, useGrow, useSwipe } from '../lib/motion';
+import { useGrow, useSwipe } from '../lib/motion';
+import { CountUp } from '../components/CountUp';
 import { openQuickAdd, useShowIncome } from '../lib/store';
 import type { CalendarMonth, Tx } from '../lib/types';
 import { Button, Card, Field, Input, Modal, Skeleton, Textarea, cx } from '../components/ui';
@@ -17,7 +18,9 @@ import { TxDrawer } from './Transactions';
 const pad = (n: number) => String(n).padStart(2, '0');
 const shiftMonth = (m: string, n: number) => { const [y, mo] = m.split('-').map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 const daysIn = (m: string) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0).getDate(); };
-const monthName = (m: string, long = true) => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo - 1, 1).toLocaleDateString('en-US', long ? { month: 'long' } : { month: 'short' }); };
+const wholeMoney = (n: number) => money(n, { whole: true });
+const fullMoney = (n: number) => money(n);
+const monthName = (m: string, long = true) => { const [y, mo] = m.split('-').map(Number); return fmtD(new Date(y, mo - 1, 1), long ? { month: 'long' } : { month: 'short' }); };
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const compact = (c: number) => { const d = Math.round(c / 100); return d >= 1000 ? `$${(d / 1000).toFixed(d >= 10000 ? 0 : 1).replace('.0', '')}k` : `$${d}`; };
 
@@ -75,8 +78,6 @@ export function Calendar() {
   const hiddenToday = dayAll && dayItems ? dayAll.length - dayItems.length : 0;
   const dayData = byDate.get(sel);
   const dayBills = billsByDate.get(sel) ?? [];
-  const spentToday = useCountUp(dayData?.spent ?? 0, 500);
-  const monthSpent = useCountUp(m?.spent ?? 0);
 
   return (
     <div className="max-w-2xl mx-auto space-y-4 pb-4">
@@ -100,7 +101,7 @@ export function Calendar() {
         <div className="flex items-end justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.12em] text-subtle">{complete ? 'SPENT IN' : 'SPENT SO FAR IN'} {monthName(month).toUpperCase()}</p>
-            <p className="text-[40px] leading-none font-semibold tracking-tight num mt-2">{money(monthSpent, { whole: true })}</p>
+            <p className="text-[40px] leading-none font-semibold tracking-tight num mt-2"><CountUp value={m?.spent ?? 0} format={wholeMoney} ms={700} /></p>
           </div>
           {m && m.prev_spent > 0 && <Compare spent={m.spent} prev={m.prev_spent} complete={complete} prevMonth={monthName(shiftMonth(month, -1), false)} />}
         </div>
@@ -149,7 +150,7 @@ export function Calendar() {
           <div className="px-5 pt-5 pb-4 flex items-center gap-4">
             <span className="size-14 rounded-full bg-brand-soft text-brand grid place-items-center text-[22px] font-semibold num shrink-0">{Number(sel.slice(8))}</span>
             <div className="min-w-0 flex-1">
-              <p className="text-[26px] leading-tight font-semibold tracking-tight">{new Date(`${sel}T00:00`).toLocaleDateString('en-US', { weekday: 'long' })}</p>
+              <p className="text-[26px] leading-tight font-semibold tracking-tight">{fmtD(sel, { weekday: 'long' })}</p>
               <p className="text-[13px] text-muted">{fmtDate(sel, { year: true })}{relDay(sel) === 'Today' || relDay(sel) === 'Yesterday' || relDay(sel) === 'Tomorrow' ? ` · ${relDay(sel)}` : ''}</p>
             </div>
             <div className="flex gap-1.5">
@@ -161,7 +162,7 @@ export function Calendar() {
           <div className="px-5 pb-4 flex items-end justify-between gap-3">
             <div>
               <p className="text-[11px] font-semibold tracking-[0.12em] text-subtle">{sel > now ? 'PLANNED' : focus ? `SPENT ON ${focus.name.toUpperCase()}` : 'SPENT'}</p>
-              <p className="text-[32px] leading-none font-semibold tracking-tight num mt-1.5">{sel > now ? money(dayBills.filter((b) => b.amount < 0).reduce((s, b) => s - b.amount, 0), { whole: true }) : money(spentToday)}</p>
+              <p className="text-[32px] leading-none font-semibold tracking-tight num mt-1.5">{sel > now ? money(dayBills.filter((b) => b.amount < 0).reduce((s, b) => s - b.amount, 0), { whole: true }) : <CountUp value={dayData?.spent ?? 0} format={fullMoney} ms={450} />}</p>
             </div>
             {m && !focus && m.avg_day > 0 && dayData && dayData.spent > 0 && <DayVsAverage day={dayData.spent} avg={m.avg_day} />}
           </div>
@@ -301,7 +302,7 @@ function Breakdown({ m, active, onPick }: { m: CalendarMonth; active: number | n
   const R = 62, C = 2 * Math.PI * R;
   let acc = 0;
   const cur = active != null ? items[active] : null;
-  const total = useCountUp(cur ? cur.amount : items.reduce((s, c) => s + c.amount, 0), 500);
+  const total = cur ? cur.amount : items.reduce((s, c) => s + c.amount, 0);
   return (
     <Card className="anim-up">
       <h2 className="text-[17px] font-semibold">Where it went</h2>
@@ -317,7 +318,7 @@ function Breakdown({ m, active, onPick }: { m: CalendarMonth; active: number | n
         <div className="absolute inset-0 grid place-items-center pointer-events-none text-center px-10">
           <div>
             <p className="text-[12px] text-muted font-medium truncate max-w-[7rem]">{cur ? cur.name : 'Total'}</p>
-            <p className="text-[26px] leading-tight font-semibold tracking-tight num">{money(total, { whole: true })}</p>
+            <p className="text-[26px] leading-tight font-semibold tracking-tight num"><CountUp value={total} format={wholeMoney} ms={450} /></p>
             {cur && <p className="text-[12px] text-subtle num">{pct(cur.pct)}</p>}
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Landmark, LayoutGrid, LineChart, LogOut, Monitor, Moon, ChevronLeft, MoreHorizontal, PiggyBank, Plus, Search, Settings, Sun } from 'lucide-react';
@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { applyTheme, openPalette, openQuickAdd, openScan, setPrivate, useTheme, usePrivate, useShowIncome, type Theme } from '../lib/store';
 import { useSession } from '../lib/hooks';
 import { BackupHandoffHost, BackupWherePrompt } from './BackupWhere';
-import { cx, IconButton } from './ui';
+import { cx, IconButton, Skeleton } from './ui';
 import { NAV } from './nav';
 import { QuickAdd } from './QuickAdd';
 import { ScanSheet } from './ScanSheet';
@@ -160,7 +160,7 @@ export function Shell() {
 
       <main className="lg:pl-64 pb-36 lg:pb-0">
         <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-10 pt-2 pb-6 lg:py-9">
-          <Outlet />
+          <PageGuard key={loc.pathname}><Suspense fallback={<PageLoading />}><Outlet /></Suspense></PageGuard>
           <BackupWherePrompt />
           <BackupHandoffHost />
         </div>
@@ -172,4 +172,24 @@ export function Shell() {
       <CommandPalette />
     </div>
   );
+}
+
+function PageLoading() {
+  return <div className="space-y-4 pt-2" aria-busy="true"><Skeleton className="h-9 w-44" /><Skeleton className="h-36" /><Skeleton className="h-56" /></div>;
+}
+
+/** If a screen fails to load or crashes, say so and offer a way out instead of a blank page. */
+class PageGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="py-16 text-center">
+        <p className="font-semibold">This screen did not open</p>
+        <p className="text-sm text-muted mt-1">Your data is safe. Reloading usually fixes it.</p>
+        <button onClick={() => location.reload()} className="press mt-4 h-11 px-5 rounded-2xl bg-pill text-on-pill font-semibold">Reload</button>
+      </div>
+    );
+  }
 }

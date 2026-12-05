@@ -1,7 +1,22 @@
 let currency = 'USD';
 export const setCurrency = (c: string) => { currency = c || 'USD'; };
 
-export const currencySymbol = () => new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$';
+const symCache = new Map<string, string>();
+export const currencySymbol = () => {
+  if (!symCache.has(currency)) symCache.set(currency, new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$');
+  return symCache.get(currency)!;
+};
+
+/** Building an Intl formatter is slow on phones, and dates are drawn hundreds of times a screen. Build each kind once. */
+const dtfCache = new Map<string, Intl.DateTimeFormat>();
+export const dtf = (opts: Intl.DateTimeFormatOptions) => {
+  const k = JSON.stringify(opts);
+  let f = dtfCache.get(k);
+  if (!f) { f = new Intl.DateTimeFormat('en-US', opts); dtfCache.set(k, f); }
+  return f;
+};
+/** Format a date (Date or YYYY-MM-DD) with a cached formatter. */
+export const fmtD = (d: Date | string, opts: Intl.DateTimeFormatOptions) => dtf(opts).format(typeof d === 'string' ? parseISO(d) : d);
 
 const cache = new Map<string, Intl.NumberFormat>();
 const nf = (key: string, opts: Intl.NumberFormatOptions) => {
@@ -37,18 +52,18 @@ export const addDaysISO = (s: string, n: number) => { const d = parseISO(s); d.s
 export const daysBetween = (a: string, b: string) => Math.round((parseISO(a).getTime() - parseISO(b).getTime()) / 86400000);
 
 export function fmtDate(s: string, o: { year?: boolean; weekday?: boolean } = {}): string {
-  return parseISO(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(o.year ? { year: 'numeric' } : {}), ...(o.weekday ? { weekday: 'short' } : {}) });
+  return dtf({ month: 'short', day: 'numeric', ...(o.year ? { year: 'numeric' } : {}), ...(o.weekday ? { weekday: 'short' } : {}) }).format(parseISO(s));
 }
 export function fmtMonth(m: string, long = false): string {
   const [y, mo] = m.split('-').map(Number);
-  return new Date(y, mo - 1, 1).toLocaleDateString('en-US', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
+  return dtf(long ? { month: 'long', year: 'numeric' } : { month: 'short' }).format(new Date(y, mo - 1, 1));
 }
 export function relDay(s: string): string {
   const diff = daysBetween(s, todayISO());
   if (diff === 0) return 'Today';
   if (diff === -1) return 'Yesterday';
   if (diff === 1) return 'Tomorrow';
-  if (diff > 1 && diff < 7) return parseISO(s).toLocaleDateString('en-US', { weekday: 'long' });
+  if (diff > 1 && diff < 7) return dtf({ weekday: 'long' }).format(parseISO(s));
   return fmtDate(s, { weekday: true, year: parseISO(s).getFullYear() !== new Date().getFullYear() });
 }
 export function dueIn(s: string): string {
@@ -94,4 +109,10 @@ export function rangeDates(key: string): { from?: string; to?: string } {
     case 'last_12m': return { from: iso(mStart(-11)), to: iso(mEnd(0)) };
     default: return {};
   }
+}
+
+/** How worried a budget bar should look. */
+export function budgetTone(spent: number, amount: number): 'neg' | 'warn' | 'brand' {
+  const r = amount ? spent / amount : 0;
+  return r >= 1 ? 'neg' : r >= 0.85 ? 'warn' : 'brand';
 }

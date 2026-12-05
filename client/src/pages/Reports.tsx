@@ -5,6 +5,7 @@ import { money, pct, RANGES, rangeLabel } from '../lib/format';
 import type { CategorySpend, Summary } from '../lib/types';
 import { Card, Delta, PageHeader, RangeSelect, SectionTitle, Select, Skeleton, cx } from '../components/ui';
 import { Icon } from '../lib/icons';
+import { Defer } from '../components/Defer';
 import { CashFlowWidget, CategoryTrendWidget, IncomeSourcesWidget, MoneyFlowWidget, TopMerchantsWidget } from '../widgets/widgets';
 
 export function Reports() {
@@ -38,7 +39,7 @@ export function Reports() {
 
       <div className="space-y-4">
         <Card><SectionTitle title={showIncome ? 'Income vs. spending' : 'Spending by month'} sub={rangeLabel(months)} /><CashFlowWidget config={{ range: months }} /></Card>
-        {showIncome && <Card><SectionTitle title="Where your money goes" sub="Income on the left, spending on the right" /><MoneyFlowWidget config={{ range }} /></Card>}
+        {showIncome && <Card><SectionTitle title="Where your money goes" sub="Income on the left, spending on the right" /><Defer minHeight={300}><MoneyFlowWidget config={{ range }} /></Defer></Card>}
 
         <Card>
           <SectionTitle title="Spending by category" sub={cats ? `${money(cats.total, { whole: true })} total` : undefined} />
@@ -62,13 +63,13 @@ export function Reports() {
         </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card><SectionTitle title="Top merchants" /><TopMerchantsWidget config={{ range, limit: 8 }} /></Card>
-          {showIncome && <Card><SectionTitle title="Income sources" /><IncomeSourcesWidget config={{ range }} /></Card>}
+          <Card><SectionTitle title="Top merchants" /><Defer><TopMerchantsWidget config={{ range, limit: 8 }} /></Defer></Card>
+          {showIncome && <Card><SectionTitle title="Income sources" /><Defer><IncomeSourcesWidget config={{ range }} /></Defer></Card>}
         </div>
 
         <Card>
           <SectionTitle title="Category over time" action={<Select compact className="w-auto min-w-40" value={trendId ?? ''} onChange={(e) => setTrendCat(Number(e.target.value))} aria-label="Category">{(all ?? []).filter((c) => c.kind !== 'transfer').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>} />
-          <CategoryTrendWidget config={{ category_id: trendId, range: 'last_12m' }} />
+          <Defer minHeight={240}><CategoryTrendWidget config={{ category_id: trendId, range: 'last_12m' }} /></Defer>
         </Card>
       </div>
     </div>

@@ -6,7 +6,7 @@ A personal finance app you run yourself. Plan your days and your money in one pl
 
 - **Your plan.** A home screen built around today: a week strip, top priorities with progress, a safe to spend number, and a checklist grouped by morning, afternoon and evening. Bills and paychecks show up as rows you can tick off, and ticking one records the transaction. Add daily habits, weekly money moves (a $50 transfer to a goal that actually adds to the goal), monthly chores, or one off tasks. Streaks count days you finished everything.
 - **Passcode sign in.** First run asks for a name and a passcode (6+ characters). That is it. A short setup wizard then collects accounts, your paycheck, a starter budget and one goal.
-- **Quick add.** The big plus button logs an expense, income or transfer in a few taps. Merchants you have used before remember their category.
+- **Quick add.** The big plus button logs an expense, income or transfer in a few taps. The amount is big and has its own keypad (hold ⌫ to clear), your most used categories sit in a swipeable row under it, and merchants you have used before remember their category.
 - **Capture from your iPhone.** Apple Pay taps and bank texts can post to Finance Pro through a Shortcut, then wait in a review inbox. See below.
 - **Easy navigation.** Four tabs (Plan, Activity, Budgets, More) float at the bottom in an iOS style glass bar, with a big plus button beside them. Everything else lives on the More page, grouped and described in plain words, and every screen has a Back button.
 - **Expenses only, if you like.** Settings has a Show income switch, off by default. With it off, income disappears from lists, totals, reports, dashboards and forecasts, and scanned deposits are skipped.
@@ -65,7 +65,7 @@ There are two ways to run Finance Pro. The phone only version is the easy one.
 2. Open that link in Safari on your iPhone, tap Share, then **Add to Home Screen**.
 3. Open Finance Pro from the Home Screen. Pick a passcode and go.
 
-How it works: the real server code is bundled for the browser (`local/`), with SQLite compiled to WebAssembly and stored in the browser's IndexedDB. No request ever leaves your phone, and there is nothing to host except static files. Updates arrive on their own the next time you open the app online. Once installed it also works offline.
+How it works: the real server code is bundled for the browser (`local/`), with SQLite compiled to WebAssembly and stored in the browser's IndexedDB. No request ever leaves your phone, and there is nothing to host except static files. Updates arrive on their own the next time you open the app online. Once installed it also works offline, including if you lose signal halfway through. Screens you open less often load on first visit and are fetched quietly in the background, and charts are only drawn as you scroll to them, so the app stays quick on older phones.
 
 Things worth knowing about this version:
 

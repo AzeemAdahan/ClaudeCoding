@@ -3,7 +3,7 @@ import { useShowIncome } from '../lib/store';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis, Layer } from 'recharts';
 import { ArrowRight, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
 import { useApi, useBudgets, useGoals, useRecurring, useUpcoming, useAccounts, usePlan, useInsights, useForecast } from '../lib/hooks';
-import { dueIn, fmtDate, fmtMonth, money, moneyWhole, pct, FREQ_LABEL, rangeLabel } from '../lib/format';
+import { budgetTone, dueIn, fmtDate, fmtMonth, money, moneyWhole, pct, FREQ_LABEL, rangeLabel } from '../lib/format';
 import type { AccountsResponse, CategorySpend, NetWorthData, Tx, TxList } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { Avatar, Badge, Delta, EmptyState, Progress, Skeleton, cx } from '../components/ui';
@@ -179,10 +179,6 @@ export function SpendingPaceWidget(_: WidgetProps) {
 }
 
 /* ---------------- Budgets ---------------- */
-export function budgetTone(spent: number, amount: number): 'neg' | 'warn' | 'brand' {
-  const r = amount ? spent / amount : 0;
-  return r >= 1 ? 'neg' : r >= 0.85 ? 'warn' : 'brand';
-}
 export function BudgetProgressWidget({ config }: WidgetProps) {
   const { data } = useBudgets();
   if (!data) return <Loading h="h-56" />;

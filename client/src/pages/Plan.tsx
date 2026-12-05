@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Check, ChevronRight, Flame, Inbox, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { usePlan, useGoals, useInsights } from '../lib/hooks';
-import { addDaysISO, fmtDate, money, toCents, fromCents, todayISO } from '../lib/format';
+import { addDaysISO, fmtD, fmtDate, money, toCents, fromCents, todayISO } from '../lib/format';
 import { toast, useShowIncome } from '../lib/store';
 import { Icon, ICON_CHOICES } from '../lib/icons';
 import type { PlanRow, PlanItem, Priority } from '../lib/types';
@@ -18,7 +18,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 function greeting(date: string, today: string) {
   if (date !== today) return fmtDate(date, { weekday: true }).toUpperCase();
-  return new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
+  return fmtD(new Date(), { weekday: 'long', month: 'long', day: 'numeric' }).toUpperCase();
 }
 
 function priorityLine(p: Priority): string {

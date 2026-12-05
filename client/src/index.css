@@ -135,6 +135,13 @@ body {
 .anim-slide { animation: slide-in-right .24s cubic-bezier(.2,.7,.2,1) both; }
 .skeleton { position: relative; overflow: hidden; background: var(--surface-2); border-radius: 8px; }
 .skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 7%, transparent), transparent); animation: shimmer 1.4s infinite; }
+/* Quick add: the amount's caret, a shake when there is nothing to save, and keys that answer the touch. */
+@keyframes caret { 0%, 45% { opacity: 1; } 55%, 100% { opacity: 0; } }
+.caret { animation: caret 1s steps(1) infinite; }
+@keyframes shake { 0%, 100% { transform: none; } 20% { transform: translateX(-9px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+.anim-shake { animation: shake .36s ease; }
+.keypad-key { transition: background-color .18s, transform .1s; -webkit-tap-highlight-color: transparent; }
+.keypad-key:active { background: var(--line); transform: scale(.96); transition-duration: 0s; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 .recharts-wrapper:focus, .recharts-surface:focus { outline: none; }

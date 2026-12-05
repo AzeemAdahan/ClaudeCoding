@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, useEffect, type ComponentType } from 'react';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, LOCAL } from './lib/api';
@@ -8,27 +8,43 @@ import { Shell } from './components/Layout';
 import { OAuthResume } from './components/plaid';
 import { SignIn, signInWithPlaid } from './pages/SignIn';
 import { Skeleton, ToastHost } from './components/ui';
-import { Dashboard } from './pages/Dashboard';
 import { Transactions } from './pages/Transactions';
 import { Calendar } from './pages/Calendar';
-import { Accounts } from './pages/Accounts';
-import { AccountDetail } from './pages/AccountDetail';
-import { DataPage } from './pages/DataPage';
-import { Budgets } from './pages/Budgets';
-import { Recurring } from './pages/Recurring';
-import { Reports } from './pages/Reports';
-import { Goals } from './pages/Goals';
-import { Categories } from './pages/Categories';
-import { SettingsPage } from './pages/Settings';
 import { Plan } from './pages/Plan';
-import { Debts } from './pages/Debts';
-import { Forecast } from './pages/Forecast';
-import { People } from './pages/People';
-import { Tools } from './pages/Tools';
-import { Trips, TripDetailPage } from './pages/Trips';
-import { Onboarding } from './components/Onboarding';
-import { CaptureLink } from './pages/CaptureLink';
 import { More } from './pages/More';
+import { Onboarding } from './components/Onboarding';
+
+// The screens you open first ship in the main file. The rest load on first visit, and are
+// fetched quietly a few seconds after start so a later tap never waits.
+const later: (() => Promise<unknown>)[] = [];
+function page<M>(load: () => Promise<M>, pick: (m: M) => ComponentType) {
+  later.push(load);
+  return lazy(() => load().then((m) => ({ default: pick(m) })));
+}
+const Dashboard = page(() => import('./pages/Dashboard'), (m) => m.Dashboard);
+const Accounts = page(() => import('./pages/Accounts'), (m) => m.Accounts);
+const AccountDetail = page(() => import('./pages/AccountDetail'), (m) => m.AccountDetail);
+const DataPage = page(() => import('./pages/DataPage'), (m) => m.DataPage);
+const Budgets = page(() => import('./pages/Budgets'), (m) => m.Budgets);
+const Recurring = page(() => import('./pages/Recurring'), (m) => m.Recurring);
+const Reports = page(() => import('./pages/Reports'), (m) => m.Reports);
+const Goals = page(() => import('./pages/Goals'), (m) => m.Goals);
+const Categories = page(() => import('./pages/Categories'), (m) => m.Categories);
+const SettingsPage = page(() => import('./pages/Settings'), (m) => m.SettingsPage);
+const Debts = page(() => import('./pages/Debts'), (m) => m.Debts);
+const Forecast = page(() => import('./pages/Forecast'), (m) => m.Forecast);
+const People = page(() => import('./pages/People'), (m) => m.People);
+const Tools = page(() => import('./pages/Tools'), (m) => m.Tools);
+const Trips = page(() => import('./pages/Trips'), (m) => m.Trips);
+const TripDetailPage = page(() => import('./pages/Trips'), (m) => m.TripDetailPage);
+const CaptureLink = page(() => import('./pages/CaptureLink'), (m) => m.CaptureLink);
+let warmed = false;
+function warmPages() {
+  if (warmed) return;
+  warmed = true;
+  const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 300));
+  setTimeout(() => { let i = 0; const next = () => { if (i < later.length) later[i++]().catch(() => {}).finally(() => idle(next)); }; idle(next); }, 2500);
+}
 
 function Gate() {
   const { data, isLoading, error } = useSession();
@@ -39,6 +55,7 @@ function Gate() {
     return () => window.removeEventListener('ledger:unauth', h);
   }, [qc]);
   useEffect(() => { if (data?.user) setCurrency(data.user.currency); }, [data?.user]);
+  useEffect(() => { if (data?.user?.onboarded) warmPages(); }, [data?.user?.onboarded]);
 
   if (isLoading) return <div className="min-h-dvh grid place-items-center"><Skeleton className="h-10 w-40" /></div>;
   if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">{LOCAL ? 'Finance Pro could not start on this device. Close the app and open it again.' : "Can't reach the Finance Pro server. Is it running?"}</div>;

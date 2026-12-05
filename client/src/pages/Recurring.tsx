@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Ban, Check, CircleDollarSign, MoreHorizontal, Pause, Pencil, Play, Plus, Repeat, ScanSearch, Trash2, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useRecurring, useUpcoming } from '../lib/hooks';
-import { dueIn, fmtDate, FREQ_LABEL, fromCents, money, parseISO, toCents, todayISO, addDaysISO, daysBetween } from '../lib/format';
+import { dueIn, fmtD, fmtDate, FREQ_LABEL, fromCents, money, parseISO, toCents, todayISO, addDaysISO, daysBetween } from '../lib/format';
 import type { Frequency, Recurring as R } from '../lib/types';
 import { AccountSelect, CategorySelect, Tabs } from '../components/shared';
 import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Textarea, cx } from '../components/ui';
@@ -19,7 +19,7 @@ function weekLabel(date: string): string {
   if (diff <= 13) return 'Next week';
   const d = parseISO(date), now = new Date();
   if (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return 'Later this month';
-  return d.toLocaleDateString('en-US', d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
+  return fmtD(d, d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
 }
 
 export function Recurring() {

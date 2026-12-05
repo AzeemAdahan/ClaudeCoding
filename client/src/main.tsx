@@ -6,8 +6,10 @@ import './index.css';
 import { LOCAL, startEngine } from './lib/api';
 import { keepUpdated } from './lib/update';
 
+// On the phone build the data lives on the device, so losing signal must not pause anything.
+const networkMode = LOCAL ? 'always' : 'online';
 const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: false, networkMode }, mutations: { networkMode } },
 });
 
 createRoot(document.getElementById('root')!).render(
