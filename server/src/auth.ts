@@ -2,15 +2,17 @@ import type { NextFunction, Request, Response, Router as ExpressRouter } from 'e
 import { Router } from 'express';
 import { z } from 'zod';
 import { all, get, run, tx } from './db.js';
-import { randomToken, sha256 } from './crypto.js';
+import { hashPasscode, randomToken, sha256, verifyPasscode } from './crypto.js';
 import { HttpError, parse } from './util.js';
 import { seedCategories } from './categories.js';
 import { seedDashboards } from './dashboards.js';
 import { PlaidError } from './plaid.js';
 import { accountFingerprint, exchange, scheduleFollowUpSyncs, storeItem, syncItem, syncUser, type Ctx } from './sync.js';
 import { seedDemoData } from './demo.js';
+import { seedPlan } from './plan.js';
 
-export interface SessionUser { id: number; name: string; is_demo: number; currency: string }
+export interface SessionUser { id: number; name: string; is_demo: number; currency: string; onboarded: number }
+const USER_COLS = 'id, name, is_demo, currency, onboarded';
 declare global {
   namespace Express { interface Request { user?: SessionUser } }
 }
@@ -23,8 +25,8 @@ export function sessionMiddleware(ctx: Ctx) {
     const token = req.cookies?.[COOKIE];
     if (token) {
       const row = get<SessionUser & { expires_at: number }>(ctx.db,
-        `select u.id, u.name, u.is_demo, u.currency, s.expires_at from sessions s join users u on u.id=s.user_id where s.token_hash=?`, sha256(token));
-      if (row && row.expires_at > Date.now()) req.user = { id: row.id, name: row.name, is_demo: row.is_demo, currency: row.currency };
+        `select u.id, u.name, u.is_demo, u.currency, u.onboarded, s.expires_at from sessions s join users u on u.id=s.user_id where s.token_hash=?`, sha256(token));
+      if (row && row.expires_at > Date.now()) req.user = { id: row.id, name: row.name, is_demo: row.is_demo, currency: row.currency, onboarded: row.onboarded };
     }
     next();
   };
@@ -78,6 +80,7 @@ function publicConfig(ctx: Ctx) {
     plaidEnv: ctx.config.plaid.env,
     demoEnabled: ctx.config.demoEnabled,
     hasOwner: Boolean(get(ctx.db, 'select 1 x from users where is_demo=0 limit 1')),
+    passcodeSet: Boolean(get(ctx.db, 'select 1 x from users where is_demo=0 and passcode_hash is not null limit 1')),
     allowSignups: ctx.config.allowSignups,
   };
 }
@@ -126,7 +129,7 @@ export function authRouter(ctx: Ctx): ExpressRouter {
         await ctx.plaid.removeItem(ex.access_token).catch(() => {});
         startSession(ctx, req, res, userId);
         syncUser(ctx, userId).catch(() => {});
-        const user = get<SessionUser>(ctx.db, 'select id, name, is_demo, currency from users where id=?', userId);
+        const user = get<SessionUser>(ctx.db, `select ${USER_COLS} from users where id=?`, userId);
         return res.json({ user, created: false });
       }
 
@@ -146,9 +149,33 @@ export function authRouter(ctx: Ctx): ExpressRouter {
       try { await syncItem(ctx, item); } catch { /* surfaced on the connection card; first sync can lag */ }
       scheduleFollowUpSyncs(ctx, item);
       startSession(ctx, req, res, userId);
-      const user = get<SessionUser>(ctx.db, 'select id, name, is_demo, currency from users where id=?', userId);
+      const user = get<SessionUser>(ctx.db, `select ${USER_COLS} from users where id=?`, userId);
       res.json({ user, created: true });
     } catch (e) { plaidFail(e); }
+  });
+
+  /** First run: create the owner with a passcode. No bank needed. */
+  r.post('/auth/setup', rateLimit(10, 60_000), (req, res) => {
+    const b = parse(z.object({ name: z.string().trim().min(1).max(40), passcode: z.string().min(6, 'Use at least 6 characters').max(100), currency: z.string().length(3).toUpperCase().optional() }), req.body);
+    if (get(ctx.db, 'select 1 x from users where is_demo=0 limit 1')) throw new HttpError(403, 'This Ledger is already set up. Sign in with your passcode.', 'ALREADY_SETUP');
+    const userId = tx(ctx.db, () => {
+      const id = run(ctx.db, 'insert into users (name, currency, passcode_hash, onboarded) values (?,?,?,0)', b.name, b.currency ?? 'USD', hashPasscode(b.passcode)).id;
+      seedCategories(ctx.db, id);
+      seedDashboards(ctx.db, id);
+      seedPlan(ctx.db, id);
+      return id;
+    });
+    startSession(ctx, req, res, userId);
+    res.status(201).json({ user: get<SessionUser>(ctx.db, `select ${USER_COLS} from users where id=?`, userId) });
+  });
+
+  r.post('/auth/login', rateLimit(8, 60_000), (req, res) => {
+    const b = parse(z.object({ passcode: z.string().min(1).max(100) }), req.body);
+    const owners = all<{ id: number; passcode_hash: string }>(ctx.db, 'select id, passcode_hash from users where is_demo=0 and passcode_hash is not null');
+    const owner = owners.find((o) => verifyPasscode(b.passcode, o.passcode_hash));
+    if (!owner) throw new HttpError(401, 'That passcode is not right', 'BAD_PASSCODE');
+    startSession(ctx, req, res, owner.id);
+    res.json({ user: get<SessionUser>(ctx.db, `select ${USER_COLS} from users where id=?`, owner.id) });
   });
 
   r.post('/auth/demo', rateLimit(10, 60_000), (req, res) => {
@@ -163,7 +190,7 @@ export function authRouter(ctx: Ctx): ExpressRouter {
       return id;
     });
     startSession(ctx, req, res, userId);
-    res.json({ user: { id: userId, name: 'Demo', is_demo: 1, currency: 'USD' } });
+    res.json({ user: { id: userId, name: 'Demo', is_demo: 1, currency: 'USD', onboarded: 1 } });
   });
 
   r.post('/auth/logout', (req, res) => {

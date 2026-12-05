@@ -7,7 +7,7 @@ import { createDashboard, TEMPLATES } from '../dashboards.js';
 import type { Ctx } from '../sync.js';
 
 export const WIDGET_TYPES = ['stat', 'net_worth', 'cash_flow', 'spending_by_category', 'top_merchants', 'upcoming_bills', 'subscriptions', 'budget_progress',
-  'recent_transactions', 'accounts', 'money_flow', 'goals', 'spending_pace', 'category_trend', 'income_sources', 'note'] as const;
+  'recent_transactions', 'accounts', 'money_flow', 'goals', 'spending_pace', 'category_trend', 'income_sources', 'note', 'plan_today', 'insights', 'forecast', 'safe_to_spend', 'debt_payoff'] as const;
 const SPANS = [3, 4, 6, 8, 9, 12] as const;
 const span = z.number().refine((n) => (SPANS as readonly number[]).includes(n), 'Invalid width');
 

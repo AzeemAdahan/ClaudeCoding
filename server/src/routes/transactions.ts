@@ -16,7 +16,7 @@ const filterSchema = z.object({
   min: z.coerce.number().int().optional(), max: z.coerce.number().int().optional(), tag: z.string().optional(),
   sort: z.enum(['date', 'amount', 'merchant']).optional(), dir: z.enum(['asc', 'desc']).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(), offset: z.coerce.number().int().min(0).optional(),
-  pending: z.string().optional(), excluded: z.string().optional(),
+  pending: z.string().optional(), excluded: z.string().optional(), review: z.string().optional(),
 });
 
 function buildWhere(req: Request) {
@@ -37,10 +37,11 @@ function buildWhere(req: Request) {
   if (f.tag) { where.push(`(',' || t.tags || ',') like ?`); params.push(`%,${f.tag},%`); }
   if (f.pending === '1') where.push('t.pending = 1');
   if (f.excluded === '1') where.push('t.excluded = 1');
+  if (f.review === '1') where.push('t.needs_review = 1');
   return { where: where.join(' and '), params, f };
 }
 
-const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked,
+const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review,
   c.name category_name, c.color category_color, c.icon category_icon, ${KIND} kind, a.name account_name, a.mask account_mask`;
 
 const csvCell = (v: unknown) => {
@@ -99,17 +100,42 @@ export function transactionsRouter({ db }: Ctx) {
     res.status(201).json(get(db, `select ${SELECT} from ${FROM} where t.id=?`, row.id));
   });
 
+  /** Move money between two accounts. Recorded as a pair of transfer transactions so it never counts as spending or income. */
+  r.post('/transfer', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({
+      from_account_id: z.number().int(), to_account_id: z.number().int(), amount: z.number().int().positive(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().max(200).optional(),
+    }), req.body);
+    if (b.from_account_id === b.to_account_id) throw new HttpError(400, 'Pick two different accounts');
+    const from = get<any>(db, 'select * from accounts where id=? and user_id=?', b.from_account_id, userId);
+    const to = get<any>(db, 'select * from accounts where id=? and user_id=?', b.to_account_id, userId);
+    if (!from || !to) throw new HttpError(400, 'Unknown account');
+    const cat = get<{ id: number }>(db, `select id from categories where user_id=? and kind='transfer' order by sort, id limit 1`, userId)?.id ?? null;
+    tx(db, () => {
+      const add = (a: any, amount: number, name: string) => {
+        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, category_locked, notes, is_manual) values (?,?,?,?,?,?,?,1,?,1)`,
+          userId, a.id, b.date, amount, name, 'Transfer', cat, b.note ?? '');
+        if (a.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', amount, a.id);
+      };
+      add(from, -b.amount, `Transfer to ${to.name}`);
+      add(to, b.amount, `Transfer from ${from.name}`);
+    });
+    res.status(201).json({ ok: true });
+  });
+
   r.post('/bulk', (req, res) => {
     const userId = uid(req);
     const b = parse(z.object({
       ids: z.array(z.number().int()).min(1).max(1000),
-      action: z.enum(['category', 'delete', 'exclude', 'include']),
+      action: z.enum(['category', 'delete', 'exclude', 'include', 'confirm']),
       category_id: z.number().int().nullable().optional(),
     }), req.body);
     const ph = b.ids.map(() => '?').join(',');
     let n = 0;
     tx(db, () => {
-      if (b.action === 'category') n = run(db, `update transactions set category_id=?, category_locked=1 where user_id=? and id in (${ph})`, b.category_id ?? null, userId, ...b.ids).changes;
+      if (b.action === 'confirm') n = run(db, `update transactions set needs_review=0 where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
+      else if (b.action === 'category') n = run(db, `update transactions set category_id=?, category_locked=1, needs_review=0 where user_id=? and id in (${ph})`, b.category_id ?? null, userId, ...b.ids).changes;
       else if (b.action === 'delete') n = run(db, `delete from transactions where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
       else n = run(db, `update transactions set excluded=? where user_id=? and id in (${ph})`, b.action === 'exclude' ? 1 : 0, userId, ...b.ids).changes;
     });
@@ -124,16 +150,17 @@ export function transactionsRouter({ db }: Ctx) {
       date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), amount: z.number().int().optional(),
       name: z.string().trim().min(1).max(120).optional(), merchant: z.string().trim().min(1).max(80).optional(),
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
-      excluded: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
+      excluded: z.boolean().optional(), needs_review: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
     }), req.body);
     if (!t.is_manual && (b.amount !== undefined || b.date !== undefined)) throw new HttpError(400, 'Amount and date of bank transactions are managed by your bank');
     tx(db, () => {
       const catChanged = b.category_id !== undefined;
       const merchChanged = b.merchant !== undefined && b.merchant !== t.merchant;
-      run(db, `update transactions set date=?, amount=?, name=?, merchant=?, category_id=?, category_locked=?, notes=?, tags=?, excluded=? where id=?`,
+      run(db, `update transactions set date=?, amount=?, name=?, merchant=?, category_id=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
         b.date ?? t.date, b.amount ?? t.amount, b.name ?? t.name, b.merchant ?? t.merchant,
         catChanged ? b.category_id : t.category_id, catChanged || merchChanged ? 1 : t.category_locked,
-        b.notes ?? t.notes, b.tags ?? t.tags, b.excluded === undefined ? t.excluded : b.excluded, tid);
+        b.notes ?? t.notes, b.tags ?? t.tags, b.excluded === undefined ? t.excluded : b.excluded,
+        b.needs_review === undefined ? (catChanged ? 0 : t.needs_review) : b.needs_review, tid);
       if (t.is_manual && b.amount !== undefined && b.amount !== t.amount) {
         const a = get<any>(db, 'select item_id from accounts where id=?', t.account_id);
         if (a.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount - t.amount, t.account_id);

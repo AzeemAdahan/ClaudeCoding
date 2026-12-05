@@ -180,6 +180,39 @@ create table if not exists dashboards (
   sort integer not null default 0,
   created_at text not null default (datetime('now'))
 );
+create table if not exists plan_items (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  title text not null,
+  note text not null default '',
+  icon text not null default 'check',
+  period text not null default 'daily' check (period in ('daily','weekly','monthly','once')),
+  day integer,
+  due_date text,
+  time_of_day text not null default 'anytime' check (time_of_day in ('morning','afternoon','evening','anytime')),
+  goal_id integer references goals(id) on delete set null,
+  amount integer,
+  archived integer not null default 0,
+  sort integer not null default 0,
+  created_at text not null default (datetime('now'))
+);
+create table if not exists plan_checks (
+  item_id integer not null references plan_items(id) on delete cascade,
+  period_key text not null,
+  ref integer,
+  checked_at text not null default (datetime('now')),
+  primary key (item_id, period_key)
+);
+create table if not exists ious (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  person text not null,
+  amount integer not null,
+  note text not null default '',
+  date text not null,
+  settled integer not null default 0,
+  created_at text not null default (datetime('now'))
+);
 create table if not exists widgets (
   id integer primary key autoincrement,
   dashboard_id integer not null references dashboards(id) on delete cascade,
@@ -191,9 +224,23 @@ create table if not exists widgets (
 );
 `;
 
+/** Add a column to an existing database if it isn't there yet. */
+function ensureColumn(db: DB, table: string, column: string, ddl: string) {
+  const cols = db.prepare(`pragma table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === column)) db.exec(`alter table ${table} add column ${column} ${ddl}`);
+}
+
 export function openDb(path: string): DB {
   const db = new DatabaseSync(path);
   db.exec('pragma journal_mode = WAL; pragma foreign_keys = ON; pragma busy_timeout = 5000;');
   db.exec(SCHEMA);
+  ensureColumn(db, 'users', 'passcode_hash', 'text');
+  ensureColumn(db, 'users', 'onboarded', 'integer not null default 1');
+  ensureColumn(db, 'users', 'capture_hash', 'text');
+  ensureColumn(db, 'users', 'capture_account_id', 'integer');
+  ensureColumn(db, 'transactions', 'needs_review', 'integer not null default 0');
+  ensureColumn(db, 'accounts', 'apr', 'real not null default 0');
+  ensureColumn(db, 'accounts', 'min_payment', 'integer not null default 0');
+  ensureColumn(db, 'budgets', 'rollover', 'integer not null default 0');
   return db;
 }

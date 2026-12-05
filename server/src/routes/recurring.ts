@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { all, get, run } from '../db.js';
+import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
 import { HttpError, id, parse, today } from '../util.js';
 import { advance, detectRecurring, monthlyEquivalent, nextOnOrAfter, recurringTotals, refreshRecurring, upcoming, type Frequency } from '../recurring.js';
-import { merchantKey } from '../categories.js';
+import { cleanMerchant, merchantKey } from '../categories.js';
 import type { Ctx } from '../sync.js';
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -64,13 +64,44 @@ export function recurringRouter({ db }: Ctx) {
     res.json(decorate(get(db, 'select * from recurring where id=?', rid)));
   });
 
+  /** Mark a bill paid (or a paycheck received). With record=true it also logs the transaction in a manual account. */
   r.post('/:id/paid', (req, res) => {
     const userId = uid(req), rid = id(req.params.id);
     const x = get<any>(db, 'select * from recurring where id=? and user_id=?', rid, userId);
     if (!x) throw new HttpError(404, 'Not found');
+    const b = parse(z.object({ record: z.boolean().optional(), account_id: z.number().int().nullable().optional() }), req.body ?? {});
     const paidOn = x.next_due <= today() ? x.next_due : today();
-    run(db, 'update recurring set last_paid=?, next_due=? where id=?', paidOn, nextOnOrAfter(advance(x.next_due, x.frequency as Frequency), x.frequency, today()), rid);
+    tx(db, () => {
+      run(db, 'update recurring set last_paid=?, next_due=? where id=?', paidOn, nextOnOrAfter(advance(x.next_due, x.frequency as Frequency), x.frequency, today()), rid);
+      if (b.record) {
+        const acct = get<any>(db, `select * from accounts where user_id=? and id=?`, userId, b.account_id ?? x.account_id ?? -1)
+          ?? get<any>(db, `select * from accounts where user_id=? and is_hidden=0 and item_id is null and type in ('checking','cash','savings') order by sort, id limit 1`, userId);
+        if (acct) {
+          run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, is_manual, recurring_id) values (?,?,?,?,?,?,?,?,1,?)`,
+            userId, acct.id, paidOn, x.amount, x.name, cleanMerchant(x.name), x.category_id, 'From your plan', rid);
+          if (acct.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', x.amount, acct.id);
+        }
+      }
+    });
     res.json(decorate(get(db, 'select * from recurring where id=?', rid)));
+  });
+
+  /** An .ics file of every bill and paycheck, repeating, for your calendar app. */
+  r.get('/calendar.ics', (req, res) => {
+    const rows = all<any>(db, `select * from recurring where user_id=? and status='active'`, uid(req));
+    const rule: Record<string, string> = { weekly: 'FREQ=WEEKLY', biweekly: 'FREQ=WEEKLY;INTERVAL=2', monthly: 'FREQ=MONTHLY', quarterly: 'FREQ=MONTHLY;INTERVAL=3', yearly: 'FREQ=YEARLY' };
+    const esc = (s: string) => s.replace(/[,;]/g, (c) => '\\' + c);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ledger//Bills//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Ledger bills'];
+    for (const x of rows) {
+      const amt = (Math.abs(x.amount) / 100).toFixed(2);
+      lines.push('BEGIN:VEVENT', `UID:ledger-${x.id}@ledger`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${x.next_due.replace(/-/g, '')}`, `RRULE:${rule[x.frequency]}`,
+        `SUMMARY:${esc(`${x.kind === 'income' ? 'Paycheck' : 'Pay'}: ${x.name} ($${amt})`)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    res.setHeader('content-type', 'text/calendar; charset=utf-8');
+    res.setHeader('content-disposition', 'attachment; filename="ledger-bills.ics"');
+    res.send(lines.join('\r\n'));
   });
 
   r.delete('/:id', (req, res) => {

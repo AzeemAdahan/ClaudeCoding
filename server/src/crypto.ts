@@ -22,3 +22,19 @@ export function decrypt(blob: string, secret: string): string {
 
 export const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 export const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
+
+/** Passcodes are hashed with scrypt and a per-user salt. Format: scrypt$salt$hash (base64). */
+export function hashPasscode(pass: string): string {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(pass, salt, 32);
+  return ['scrypt', salt.toString('base64'), h.toString('base64')].join('$');
+}
+
+export function verifyPasscode(pass: string, stored: string | null | undefined): boolean {
+  if (!stored) return false;
+  const [kind, salt, hash] = stored.split('$');
+  if (kind !== 'scrypt' || !salt || !hash) return false;
+  const want = Buffer.from(hash, 'base64');
+  const got = crypto.scryptSync(pass, Buffer.from(salt, 'base64'), want.length);
+  return crypto.timingSafeEqual(got, want);
+}

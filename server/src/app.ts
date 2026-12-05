@@ -19,6 +19,11 @@ import { analyticsRouter } from './routes/analytics.js';
 import { dashboardsRouter } from './routes/dashboards.js';
 import { plaidRouter } from './routes/plaid.js';
 import { settingsRouter } from './routes/settings.js';
+import { planRouter } from './routes/plan.js';
+import { debtsRouter } from './routes/debts.js';
+import { iousRouter } from './routes/ious.js';
+import { onboardingRouter } from './routes/onboarding.js';
+import { captureRouter } from './routes/capture.js';
 
 export function createApp(db: DB, config: Config, plaid: PlaidClient = createPlaidClient(config.plaid)) {
   const ctx: Ctx = { db, config, plaid };
@@ -40,6 +45,9 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
   app.use(express.json({ limit: '4mb' }));
   app.use(cookieParser());
 
+  // iPhone Shortcuts can't send our CSRF header; they authenticate with a personal capture key instead.
+  app.use('/api/capture', captureRouter(ctx));
+
   const api = express.Router();
   api.use(csrfGuard);
   api.use(sessionMiddleware(ctx));
@@ -59,6 +67,10 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
   authed.use('/dashboards', dashboardsRouter(ctx));
   authed.use('/plaid', plaidRouter(ctx));
   authed.use('/settings', settingsRouter(ctx));
+  authed.use('/plan', planRouter(ctx));
+  authed.use('/debts', debtsRouter(ctx));
+  authed.use('/ious', iousRouter(ctx));
+  authed.use('/setup', onboardingRouter(ctx));
   api.use(authed);
   api.use((_req, _res, next) => next(new HttpError(404, 'Not found')));
   app.use('/api', api);

@@ -1,6 +1,7 @@
 import { all, run, tx, type DB } from './db.js';
 import { addDays, addMonths, diffDays, fmtDate, monthStart, parseDate, today } from './util.js';
 import { detectRecurring, refreshRecurring } from './recurring.js';
+import { seedPlan } from './plan.js';
 
 // Small deterministic PRNG so the demo looks the same shape every time.
 function mulberry32(seed: number) {
@@ -181,5 +182,19 @@ export function seedDemoData(db: DB, userId: number) {
   run(db, `insert into recurring (user_id, name, kind, amount, frequency, next_due, category_id, status, notes)
            values (?,?,?,?,?,?,?, 'active', 'Renews each spring')`,
     userId, 'Car registration', 'bill', cents(-185), 'yearly', addMonths(now, 4), cat['Transportation']);
+  // Debt details so the payoff planner has something to work with
+  run(db, 'update accounts set apr=?, min_payment=? where id=?', 22.9, cents(35), card);
+  run(db, 'update accounts set apr=?, min_payment=? where id=?', 5.5, cents(240), loan);
+
+  // A habit streak, so the plan screen shows some history
+  const created = addDays(now, -45) + ' 08:00:00';
+  const items = seedPlan(db, userId, created);
+  for (let i = 1; i <= 9; i++) run(db, 'insert or ignore into plan_checks (item_id, period_key) values (?,?)', items[0].id, addDays(now, -i));
+  run(db, `insert into plan_items (user_id, title, note, icon, period, time_of_day, goal_id, amount, sort, created_at) values (?,?,?,?, 'weekly', 'morning', (select id from goals where user_id=? and name='Emergency fund'), ?, 4, ?)`,
+    userId, 'Move $50 to Emergency fund', 'Weekly saving', 'piggy-bank', userId, cents(50), created);
+
+  // A couple of IOUs
+  run(db, 'insert into ious (user_id, person, amount, note, date) values (?,?,?,?,?)', userId, 'Alex', cents(42.5), 'Dinner split', addDays(now, -6));
+  run(db, 'insert into ious (user_id, person, amount, note, date) values (?,?,?,?,?)', userId, 'Sam', -cents(18), 'Concert ticket', addDays(now, -12));
   void fmtDate;
 }

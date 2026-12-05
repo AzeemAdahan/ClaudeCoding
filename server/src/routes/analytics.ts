@@ -4,6 +4,8 @@ import { uid } from '../auth.js';
 import { addDays, addMonths, diffDays, fmtDate, HttpError, monthKey, monthsBetween, monthStart, parseDate, previousRange, resolveRange, today } from '../util.js';
 import { KIND, TX_FROM, TX_OK } from '../sql.js';
 import { monthlyEquivalent, recurringTotals, upcoming } from '../recurring.js';
+import { buildInsights } from '../insights.js';
+import { forecast } from '../forecast.js';
 import type { Ctx } from '../sync.js';
 import type { DB } from '../db.js';
 
@@ -242,6 +244,10 @@ export function analyticsRouter({ db }: Ctx) {
     const rows = all<any>(db, `select amount, frequency, kind from recurring where user_id=? and status='active'`, userId);
     res.json({ ...recurringTotals(db, userId), count: rows.length, yearly: rows.filter((x) => x.kind !== 'income').reduce((s, x) => s - monthlyEquivalent(x.amount, x.frequency) * 12, 0) });
   });
+
+  r.get('/insights', (req, res) => res.json(buildInsights(db, uid(req))));
+
+  r.get('/forecast', (req, res) => res.json(forecast(db, uid(req), Math.min(180, Math.max(7, Number(req.query.days) || 60)))));
 
   r.get('/months', (_req, res) => res.json({ now: today(), month: monthKey(today()) }));
 
