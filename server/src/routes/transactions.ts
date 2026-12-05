@@ -92,6 +92,13 @@ export function transactionsRouter({ db }: Ctx) {
       .filter((c) => c.amount > 0);
     const catTotal = categories.reduce((n, c) => n + c.amount, 0);
     categories.forEach((c) => { c.pct = catTotal ? c.amount / catTotal : 0; });
+    // Per category per day, so the calendar can show one category at a time.
+    const byCat: Record<string, Record<string, number>> = {};
+    for (const r of all<{ cid: number | null; date: string; amount: number }>(db, `select c.id cid, t.date, sum(-t.amount) amount from ${TX_FROM}
+        where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? group by c.id, t.date`, userId, from, to)) {
+      if (r.amount <= 0) continue;
+      (byCat[String(r.cid ?? 'none')] ??= {})[r.date] = r.amount;
+    }
 
     const spent = days.reduce((n, d) => n + d.spent, 0);
     const income = days.reduce((n, d) => n + d.income, 0);
@@ -122,7 +129,7 @@ export function transactionsRouter({ db }: Ctx) {
 
     res.json({
       month, from, to, today: now, spent, income, count: days.reduce((n, d) => n + d.count, 0), prev_spent: prev.spent,
-      avg_day: elapsed ? Math.round(spent / elapsed) : 0, days_elapsed: elapsed, biggest_day: top && top.spent > 0 ? { date: top.date, spent: top.spent } : null, biggest, days, categories, weekdays,
+      avg_day: elapsed ? Math.round(spent / elapsed) : 0, days_elapsed: elapsed, biggest_day: top && top.spent > 0 ? { date: top.date, spent: top.spent } : null, biggest, days, categories, by_category: byCat, weekdays,
       bills: bills.filter((b) => (incomeOn ? true : b.kind !== 'income')),
       notes: all(db, 'select date, note from day_notes where user_id=? and date between ? and ? order by date', userId, from, to),
     });

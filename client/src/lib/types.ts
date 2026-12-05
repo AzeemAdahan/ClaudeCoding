@@ -102,6 +102,8 @@ export interface CalendarMonth {
   biggest_day: { date: string; spent: number } | null; biggest: { merchant: string; amount: number; date: string } | null;
   days: { date: string; spent: number; income: number; count: number }[];
   categories: { category_id: number | null; name: string; color: string; icon: string; amount: number; count: number; pct: number }[];
+  /** Spending per day for each category id (or "none"), for filtering the calendar. */
+  by_category: Record<string, Record<string, number>>;
   weekdays: { dow: number; total: number; avg: number }[];
   bills: { date: string; name: string; amount: number; kind: string; recurring_id: number }[];
   notes: { date: string; note: string }[];

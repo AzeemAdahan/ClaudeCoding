@@ -644,6 +644,10 @@ test('calendar month: per-day spending, categories, weekday pattern and last mon
   assert.equal(m.categories.reduce((n: number, c: any) => n + c.amount, 0), 7000);
   assert.ok(Math.abs(m.categories.reduce((n: number, c: any) => n + c.pct, 0) - 1) < 1e-9);
   assert.equal(m.days_elapsed, 31, 'a finished month counts every day');
+  // Per category per day adds back up to each day, so the calendar can focus on one category.
+  const perDay: Record<string, number> = {};
+  for (const days of Object.values(m.by_category) as Record<string, number>[]) for (const [d, v] of Object.entries(days)) perDay[d] = (perDay[d] ?? 0) + v;
+  for (const d of m.days) assert.equal(perDay[d.date] ?? 0, d.spent, `categories add up on ${d.date}`);
 
   const withIncome = (await api('/transactions/calendar?month=2019-03&income=1')).json;
   assert.equal(withIncome.income, 9000);

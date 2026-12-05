@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarSearch, ChevronLeft, ChevronRight, NotebookPen, Paperclip, Pencil, Plus, Sparkles } from 'lucide-react';
+import { CalendarSearch, ChevronLeft, ChevronRight, NotebookPen, Paperclip, Pencil, Plus, Sparkles, X } from 'lucide-react';
 import { api, qs } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { addDaysISO, fmtDate, money, pct, relDay, todayISO } from '../lib/format';
@@ -33,6 +33,7 @@ export function Calendar() {
   const [cat, setCat] = useState<number | null>(null);
   const month = sel.slice(0, 7);
   const swipeTx = useTxSwipe();
+  const gridRef = useRef<HTMLDivElement>(null);
 
   const go = (d: string, to?: 1 | -1) => { setDir(to ?? (d > sel ? 1 : -1)); setSel(d); setSp({ d }, { replace: true }); };
   const goMonth = (m: string) => go(m === now.slice(0, 7) ? now : `${m}-${pad(Math.min(Number(sel.slice(8)), daysIn(m)))}`, m > month ? 1 : -1);
@@ -41,7 +42,7 @@ export function Calendar() {
   const { data, isFetching } = useApi<CalendarMonth>('/transactions/calendar', params);
   const m = data?.month === month ? data : undefined;
   const day = useApi<{ items: Tx[] }>('/transactions', { from: sel, to: sel, limit: 200, sort: 'amount', dir: 'asc', ...(showIncome ? {} : { no_income: 1 }) });
-  const dayItems = day.data?.items.filter((t) => t.date === sel);
+  const dayAll = day.data?.items.filter((t) => t.date === sel);
 
   // Warm the neighbouring months so a swipe lands on real numbers instead of a spinner.
   useEffect(() => {
@@ -51,14 +52,27 @@ export function Calendar() {
   const swipeMonth = useSwipe(() => goMonth(shiftMonth(month, 1)), () => goMonth(shiftMonth(month, -1)));
   const swipeDay = useSwipe(() => go(addDaysISO(sel, 1), 1), () => go(addDaysISO(sel, -1), -1));
 
-  const byDate = useMemo(() => new Map((m?.days ?? []).map((d) => [d.date, d])), [m]);
+  useEffect(() => { setCat(null); }, [month]);
+  const focus = m && cat != null ? catItems(m)[cat] ?? null : null;
+  const focusIds = useMemo(() => new Set(focus?.keys ?? []), [focus]);
+  // While a category is picked, every day shows only what went to that category.
+  const byDate = useMemo(() => {
+    if (!m) return new Map<string, CalendarMonth['days'][number]>();
+    if (!focus) return new Map(m.days.map((d) => [d.date, d]));
+    const sum = new Map<string, number>();
+    for (const k of focus.keys) for (const [date, v] of Object.entries(m.by_category?.[k] ?? {})) sum.set(date, (sum.get(date) ?? 0) + v);
+    return new Map([...sum].map(([date, spent]) => [date, { date, spent, income: 0, count: 0 }]));
+  }, [m, focus]);
+  const tint = focus ? focus.color : 'var(--brand)';
   const billsByDate = useMemo(() => { const b = new Map<string, CalendarMonth['bills']>(); for (const x of m?.bills ?? []) b.set(x.date, [...(b.get(x.date) ?? []), x]); return b; }, [m]);
   const notes = useMemo(() => new Map((m?.notes ?? []).map((n) => [n.date, n.note])), [m]);
-  const maxDay = Math.max(1, ...(m?.days ?? []).map((d) => d.spent));
+  const maxDay = Math.max(1, ...[...byDate.values()].map((d) => d.spent));
   const lead = (new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).getDay() + 6) % 7;
   const n = daysIn(month);
   const complete = m ? m.to <= now : false;
 
+  const dayItems = dayAll && focus ? dayAll.filter((t) => focusIds.has(String(t.category_id ?? 'none'))) : dayAll;
+  const hiddenToday = dayAll && dayItems ? dayAll.length - dayItems.length : 0;
   const dayData = byDate.get(sel);
   const dayBills = billsByDate.get(sel) ?? [];
   const spentToday = useCountUp(dayData?.spent ?? 0, 500);
@@ -95,7 +109,15 @@ export function Calendar() {
       </Card>
 
       {/* Calendar grid */}
+      <div ref={gridRef} className="scroll-mt-20">
       <Card className="!p-3 sm:!p-4 select-none" {...swipeMonth}>
+        {focus && (
+          <div className="flex items-center gap-2.5 px-1.5 pb-3 mb-1 border-b border-line anim-up">
+            <span className="size-7 rounded-full grid place-items-center text-white shrink-0" style={{ background: focus.color }}><Icon name={focus.icon} size={13} /></span>
+            <p className="flex-1 min-w-0 text-[14px] truncate"><b className="font-semibold">{focus.name}</b> <span className="text-muted num">· {money(focus.amount, { whole: true })} this month</span></p>
+            <button onClick={() => setCat(null)} className="press h-8 px-3 rounded-full bg-surface-2 text-[13px] font-medium inline-flex items-center gap-1" aria-label="Show all categories"><X size={13} />All</button>
+          </div>
+        )}
         <div className="grid grid-cols-7 text-center mb-1.5">{['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="text-[11px] font-semibold text-subtle py-1">{d}</span>)}</div>
         <div key={month} className={cx('grid grid-cols-7 gap-1', dir > 0 ? 'slide-next' : 'slide-prev', !m && 'opacity-60')}>
           {Array.from({ length: lead }).map((_, i) => <span key={`b${i}`} />)}
@@ -107,7 +129,7 @@ export function Calendar() {
             return (
               <button key={date} onClick={() => go(date)} aria-label={`${fmtDate(date, { weekday: true })}${d ? `, spent ${money(d.spent)}` : ''}`} aria-pressed={isSel}
                 className={cx('press relative h-[56px] rounded-2xl flex flex-col items-center justify-center transition-colors', isSel ? 'bg-pill text-on-pill shadow-md' : isToday && 'ring-2 ring-brand/60')}
-                style={!isSel && d && d.spent > 0 ? { background: `color-mix(in srgb, var(--brand) ${10 + ratio * 38}%, transparent)` } : undefined}>
+                style={!isSel && d && d.spent > 0 ? { background: `color-mix(in srgb, ${tint} ${10 + ratio * 38}%, transparent)` } : isSel && focus ? { background: focus.color, color: '#fff' } : undefined}>
                 {hasNote && <i className={cx('absolute top-1.5 right-2 size-1.5 rounded-full', isSel ? 'bg-current' : 'bg-warn')} aria-label="Has a note" />}
                 <span className={cx('text-[15px] font-semibold leading-none', !isSel && isToday && 'text-brand')}>{i + 1}</span>
                 <span className={cx('text-[9.5px] num leading-none mt-1.5 h-2.5 inline-flex items-center', isSel ? 'opacity-80' : 'text-muted')}>
@@ -117,8 +139,9 @@ export function Calendar() {
             );
           })}
         </div>
-        <p className="text-[11px] text-subtle text-center mt-2.5">Swipe to change month. Tap a day to see it. ○ means a bill is due.</p>
+        <p className="text-[11px] text-subtle text-center mt-2.5">{focus ? `Days shaded by ${focus.name} only. Tap All to see everything.` : 'Swipe to change month. Tap a day to see it. Tap a category below to focus on it.'}</p>
       </Card>
+      </div>
 
       {/* The selected day */}
       <div key={sel} className={cx(dir > 0 ? 'slide-next' : 'slide-prev')} {...swipeDay}>
@@ -137,10 +160,10 @@ export function Calendar() {
 
           <div className="px-5 pb-4 flex items-end justify-between gap-3">
             <div>
-              <p className="text-[11px] font-semibold tracking-[0.12em] text-subtle">{sel > now ? 'PLANNED' : 'SPENT'}</p>
+              <p className="text-[11px] font-semibold tracking-[0.12em] text-subtle">{sel > now ? 'PLANNED' : focus ? `SPENT ON ${focus.name.toUpperCase()}` : 'SPENT'}</p>
               <p className="text-[32px] leading-none font-semibold tracking-tight num mt-1.5">{sel > now ? money(dayBills.filter((b) => b.amount < 0).reduce((s, b) => s - b.amount, 0), { whole: true }) : money(spentToday)}</p>
             </div>
-            {m && m.avg_day > 0 && dayData && dayData.spent > 0 && <DayVsAverage day={dayData.spent} avg={m.avg_day} />}
+            {m && !focus && m.avg_day > 0 && dayData && dayData.spent > 0 && <DayVsAverage day={dayData.spent} avg={m.avg_day} />}
           </div>
 
           <DayNote key={sel} date={sel} note={notes.get(sel) ?? ''} />
@@ -165,7 +188,8 @@ export function Calendar() {
               </button>
               </SwipeRow>
             ))}
-            {dayItems && dayItems.length === 0 && dayBills.length === 0 && (
+            {focus && hiddenToday > 0 && <button onClick={() => setCat(null)} className="press w-full px-5 py-3 text-[13px] text-muted text-left border-b border-line last:border-b-0">{hiddenToday} more {hiddenToday === 1 ? 'purchase' : 'purchases'} in other categories. <span className="text-brand font-medium">Show all</span></button>}
+            {dayItems && dayItems.length === 0 && dayBills.length === 0 && !(focus && hiddenToday > 0) && (
               <div className="px-5 py-9 text-center">
                 <span className="size-11 rounded-full bg-brand-soft text-brand inline-grid place-items-center"><Sparkles size={19} /></span>
                 <p className="font-semibold mt-3">{sel > now ? 'Nothing planned' : 'No spending this day'}</p>
@@ -177,7 +201,7 @@ export function Calendar() {
       </div>
 
       {/* Where it went */}
-      {m && m.categories.length > 0 && <Breakdown m={m} active={cat} onPick={setCat} />}
+      {m && m.categories.length > 0 && <Breakdown m={m} active={cat} onPick={(i) => { setCat(i); if (i != null) setTimeout(() => gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250); }} />}
 
       {/* Day by day */}
       {m && m.count > 0 && <DayBars m={m} sel={sel} now={now} month={month} n={n} onPick={(d) => go(d)} />}
@@ -263,10 +287,16 @@ function DayVsAverage({ day, avg }: { day: number; avg: number }) {
 }
 
 /* ------------------------------------------------------------------ donut and category rows */
-function Breakdown({ m, active, onPick }: { m: CalendarMonth; active: number | null; onPick: (i: number | null) => void }) {
-  const top = m.categories.slice(0, 6);
+/** The donut's slices: the top six categories, then everything else together. `keys` are the by_category keys each slice covers. */
+function catItems(m: CalendarMonth) {
+  const key = (id: number | null) => String(id ?? 'none');
+  const top = m.categories.slice(0, 6).map((c) => ({ ...c, keys: [key(c.category_id)] }));
   const rest = m.categories.slice(6);
-  const items = rest.length ? [...top, { category_id: -1, name: 'Everything else', color: '#8b95a7', icon: 'ellipsis', amount: rest.reduce((s, c) => s + c.amount, 0), count: rest.reduce((s, c) => s + c.count, 0), pct: rest.reduce((s, c) => s + c.pct, 0) }] : top;
+  return rest.length ? [...top, { category_id: -1, name: 'Everything else', color: '#8b95a7', icon: 'ellipsis', amount: rest.reduce((s, c) => s + c.amount, 0), count: rest.reduce((s, c) => s + c.count, 0), pct: rest.reduce((s, c) => s + c.pct, 0), keys: rest.map((c) => key(c.category_id)) }] : top;
+}
+
+function Breakdown({ m, active, onPick }: { m: CalendarMonth; active: number | null; onPick: (i: number | null) => void }) {
+  const items = catItems(m);
   const grow = useGrow(m.month + items.length + m.spent);
   const R = 62, C = 2 * Math.PI * R;
   let acc = 0;
