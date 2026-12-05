@@ -19,7 +19,7 @@ A personal finance app you run yourself. Plan your days and your money in one pl
 - **Dashboards you build.** Twenty one widget types, drag to rearrange, resize, rename.
 - **Goals, IOUs, calculators, rules, reports.** Savings goals with contributions, a ledger of who owes whom, compound growth, loan, emergency fund and financial independence calculators.
 - **Look and feel.** Soft sage design, light, dark or follow your phone, five color themes, privacy mode that blurs every amount, phone first layout with a tab bar, command palette (Ctrl or Cmd K).
-- **Your data stays yours.** Full JSON backup and restore, CSV import and export.
+- **Your data stays yours.** Full JSON backup and restore, CSV import and export. On an iPhone, Settings has a Save to my iPhone button that opens the share sheet so you can drop a dated backup into iCloud Drive (about 1 MB for years of transactions).
 - **Plaid, when you want it.** Still in the box, switched off by default. See below.
 
 ## Run it

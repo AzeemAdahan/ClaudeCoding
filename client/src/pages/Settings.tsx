@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload } from 'lucide-react';
+import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload } from 'lucide-react';
 import { api } from '../lib/api';
 import { ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
@@ -69,11 +69,12 @@ export function SettingsPage() {
           <SectionTitle title="Your data" sub={data ? `${data.counts.transactions.toLocaleString()} transactions across ${data.counts.accounts} accounts` : undefined} />
           <div className="flex flex-wrap gap-2">
             <a href="/api/transactions/export.csv" download><Button icon={<Download size={15} />}>Transactions (CSV)</Button></a>
+            <SaveToPhone />
             <a href="/api/settings/export" download><Button icon={<Download size={15} />}>Full backup (JSON)</Button></a>
             <a href="/api/recurring/calendar.ics" download><Button icon={<CalendarDays size={15} />}>Bills for your calendar</Button></a>
             {!demo && <Restore />}
           </div>
-          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. A full backup restores on any Ledger server, which is how you move from your laptop to a hosted copy. The calendar file adds every bill and paycheck as a repeating event.</p>
+          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. A full backup restores on any Ledger server, which is how you move from your laptop to a hosted copy. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
         </Card>
 
         {session?.config.plaidEnabled && (
@@ -126,6 +127,39 @@ function Passcode() {
         </div>
       </Modal>
     </Card>
+  );
+}
+
+const LAST_BACKUP = 'ledger-last-backup';
+
+/** Saves a dated backup through the iPhone share sheet, where "Save to Files" puts it in iCloud Drive. */
+function SaveToPhone() {
+  const [last, setLast] = useState(() => Number(localStorage.getItem(LAST_BACKUP)) || 0);
+  const save = useAction(async () => {
+    const data = await api.get<any>('/settings/export');
+    const name = `ledger-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); }
+      catch (e: any) { if (e?.name === 'AbortError') return false; throw e; }
+    } else {
+      // Desktop browsers have no share sheet, so fall back to a normal download.
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+    localStorage.setItem(LAST_BACKUP, String(Date.now()));
+    setLast(Date.now());
+    return true;
+  });
+  const days = last ? Math.floor((Date.now() - last) / 86_400_000) : null;
+  return (
+    <div className="w-full mb-1">
+      <Button variant="primary" icon={<CloudUpload size={15} />} loading={save.isPending} onClick={() => save.mutate()}>Save to my iPhone</Button>
+      <p className="text-xs text-muted mt-2 leading-relaxed">
+        Tap it, then choose <b className="font-semibold text-ink">Save to Files</b> and pick iCloud Drive. {days === null ? 'No backup saved from this device yet.' : days === 0 ? 'Last saved today.' : `Last saved ${days} day${days === 1 ? '' : 's'} ago.`}
+      </p>
+    </div>
   );
 }
 
