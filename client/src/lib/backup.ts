@@ -43,5 +43,5 @@ export function reminderICS(freq: Exclude<BackupFreq, 'off'>): string {
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`;
   const rule = freq === 'weekly' ? 'FREQ=WEEKLY' : freq === 'biweekly' ? 'FREQ=WEEKLY;INTERVAL=2' : 'FREQ=MONTHLY';
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Finance Pro//Backup reminder//EN', 'BEGIN:VEVENT', `UID:finance-pro-backup-${freq}@local`, `DTSTAMP:${stamp}`, `DTSTART:${stamp}`, 'DURATION:PT15M', `RRULE:${rule}`,
-    'SUMMARY:Back up Finance Pro', 'DESCRIPTION:Open Finance Pro > Settings > Save to my iPhone\\, then choose Save to Files.', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Back up Finance Pro', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'SUMMARY:Back up Finance Pro', 'DESCRIPTION:Open Finance Pro and tap Back up now on the Plan page or in Settings.', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Back up Finance Pro', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }

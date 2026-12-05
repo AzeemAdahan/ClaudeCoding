@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload, ScanText, FileSpreadsheet, BellRing } from 'lucide-react';
 import { api, LOCAL } from '../lib/api';
 import { openScan, setShowIncome, useShowIncome, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
 import { downloadApi, saveFile } from '../lib/files';
+import { BackupWhereSettings } from '../components/BackupWhere';
+import { backupNow, useBackupTarget } from '../lib/backupTarget';
 import { FREQ_LABELS, markBackup, reminderICS, setBackupFreq, useBackupStatus, type BackupFreq } from '../lib/backup';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
 import { Badge, Button, Callout, Card, Field, Input, Modal, PageHeader, SectionTitle, Select, Switch } from '../components/ui';
@@ -15,6 +17,7 @@ const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'MXN', 'INR
 export function SettingsPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
+  const [sp] = useSearchParams();
   const { data: session } = useSession();
   const { data } = useApi<{ counts: { transactions: number; accounts: number; connections: number }; plaid: { configured: boolean; env: string } }>('/settings');
   const theme = useTheme();
@@ -87,8 +90,9 @@ export function SettingsPage() {
             <Button icon={<CalendarDays size={15} />} onClick={() => downloadApi('/recurring/calendar.ics', 'finance-pro-bills.ics')}>Bills for your calendar</Button>
             {!demo && <Restore />}
           </div>
+          {<BackupWhereSettings setup={sp.get('backup') === 'setup'} />}
           <BackupReminder />
-          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
+          <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. Back up now saves a copy where you chose above, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
         </Card>
 
         {session?.config.plaidEnabled && (
@@ -145,23 +149,19 @@ function Passcode() {
 }
 
 
-/** Saves a dated backup through the iPhone share sheet, where "Save to Files" puts it in iCloud Drive. */
+/** Backs up the way chosen under Where backups go: share sheet, or straight to an iCloud Drive folder. */
 function SaveToPhone() {
   const { last } = useBackupStatus();
-  const save = useAction(async () => {
-    const data = await api.get<any>('/settings/export');
-    const name = `finance-pro-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    const ok = await saveFile(name, JSON.stringify(data), 'application/json');
-    if (!ok) return false;
-    markBackup();
-    return true;
-  });
+  const t = useBackupTarget();
+  const [busy, setBusy] = useState(false);
   const days = last ? Math.floor((Date.now() - last) / 86_400_000) : null;
+  const run = () => { setBusy(true); backupNow().catch((e) => toast.error(e.message)).finally(() => setBusy(false)); };
   return (
     <div className="w-full mb-1">
-      <Button variant="primary" icon={<CloudUpload size={15} />} loading={save.isPending} onClick={() => save.mutate()}>Save to my iPhone</Button>
+      <Button variant="primary" icon={<CloudUpload size={15} />} loading={busy} onClick={run}>Back up now</Button>
       <p className="text-xs text-muted mt-2 leading-relaxed">
-        Tap it, then choose <b className="font-semibold text-ink">Save to Files</b> and pick iCloud Drive. {days === null ? 'No backup saved from this device yet.' : days === 0 ? 'Last saved today.' : `Last saved ${days} day${days === 1 ? '' : 's'} ago.`}
+        {t.mode === 'folder' ? <>Saves to <b className="font-semibold text-ink">iCloud Drive › {t.folder.split('/').join(' › ')}</b>. </> : <>Tap it, then choose <b className="font-semibold text-ink">Save to Files</b> and pick a folder. </>}
+        {days === null ? 'No backup saved from this device yet.' : days === 0 ? 'Last saved today.' : `Last saved ${days} day${days === 1 ? '' : 's'} ago.`}
       </p>
     </div>
   );
@@ -195,7 +195,7 @@ function Restore() {
   };
   return (
     <>
-      <input ref={ref} type="file" accept="application/json,.json" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={ref} type="file" accept="application/json,.json,text/plain,.txt" hidden onChange={(e) => pick(e.target.files?.[0])} />
       <Button icon={<Upload size={15} />} onClick={() => ref.current?.click()}>Restore a backup</Button>
       <Modal open={Boolean(file)} onClose={() => setFile(null)} size="sm" title="Restore this backup?" footer={<><Button onClick={() => setFile(null)}>Cancel</Button><Button variant="danger" disabled={text !== 'RESTORE'} loading={run.isPending} onClick={() => run.mutate()}>Replace my data</Button></>}>
         <Callout tone="neg" className="mb-4">This replaces everything currently in Finance Pro with the backup. Export first if you want a way back.</Callout>

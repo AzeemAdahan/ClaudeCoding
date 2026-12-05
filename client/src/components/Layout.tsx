@@ -5,6 +5,7 @@ import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Land
 import { api } from '../lib/api';
 import { applyTheme, openPalette, openQuickAdd, openScan, setPrivate, useTheme, usePrivate, useShowIncome, type Theme } from '../lib/store';
 import { useSession } from '../lib/hooks';
+import { BackupHandoffHost, BackupWherePrompt } from './BackupWhere';
 import { cx, IconButton } from './ui';
 import { NAV } from './nav';
 import { QuickAdd } from './QuickAdd';
@@ -160,6 +161,8 @@ export function Shell() {
       <main className="lg:pl-64 pb-36 lg:pb-0">
         <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-10 pt-2 pb-6 lg:py-9">
           <Outlet />
+          <BackupWherePrompt />
+          <BackupHandoffHost />
         </div>
       </main>
 
