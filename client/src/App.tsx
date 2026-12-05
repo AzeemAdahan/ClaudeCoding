@@ -17,6 +17,12 @@ import { Reports } from './pages/Reports';
 import { Goals } from './pages/Goals';
 import { Categories } from './pages/Categories';
 import { SettingsPage } from './pages/Settings';
+import { Plan } from './pages/Plan';
+import { Debts } from './pages/Debts';
+import { Forecast } from './pages/Forecast';
+import { People } from './pages/People';
+import { Tools } from './pages/Tools';
+import { Onboarding } from './components/Onboarding';
 
 function Gate() {
   const { data, isLoading, error } = useSession();
@@ -31,10 +37,16 @@ function Gate() {
   if (isLoading) return <div className="min-h-dvh grid place-items-center"><Skeleton className="h-10 w-40" /></div>;
   if (error || !data) return <div className="min-h-dvh grid place-items-center text-muted p-6 text-center">Can't reach the Ledger server. Is it running?</div>;
   if (!data.user) return <SignIn config={data.config} />;
+  if (data.user.onboarded === 0) return <Onboarding />;
   return (
     <Routes>
       <Route element={<Shell />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Plan />} />
+        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="debts" element={<Debts />} />
+        <Route path="forecast" element={<Forecast />} />
+        <Route path="people" element={<People />} />
+        <Route path="tools" element={<Tools />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="accounts" element={<Accounts />} />
         <Route path="budgets" element={<Budgets />} />

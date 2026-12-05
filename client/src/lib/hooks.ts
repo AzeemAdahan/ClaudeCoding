@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api, qs } from './api';
 import { toast } from './store';
-import type { AccountsResponse, BudgetsResponse, Category, Dashboard, Goal, Recurring, Rule, SessionData, Upcoming } from './types';
+import type { AccountsResponse, BudgetsResponse, Category, Dashboard, ForecastData, Goal, Insight, PlanData, Recurring, Rule, SessionData, Upcoming } from './types';
 
 export const useSession = () => useQuery({ queryKey: ['session'], queryFn: () => api.get<SessionData>('/session'), staleTime: 60_000 });
 export const useAccounts = () => useQuery({ queryKey: ['accounts'], queryFn: () => api.get<AccountsResponse>('/accounts') });
@@ -34,3 +34,7 @@ export function useAction<TVars = void, TData = unknown>(fn: (v: TVars) => Promi
     onError: (e: Error) => toast.error(e.message),
   });
 }
+
+export const usePlan = (date?: string) => useQuery({ queryKey: ['plan', date], queryFn: () => api.get<PlanData>('/plan' + qs({ date })), placeholderData: keepPreviousData });
+export const useInsights = () => useQuery({ queryKey: ['insights'], queryFn: () => api.get<Insight[]>('/analytics/insights'), staleTime: 30_000 });
+export const useForecast = (days = 60) => useQuery({ queryKey: ['forecast', days], queryFn: () => api.get<ForecastData>(`/analytics/forecast?days=${days}`) });

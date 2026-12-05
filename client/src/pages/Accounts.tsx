@@ -50,10 +50,10 @@ export function Accounts() {
     <div>
       <PageHeader title="Accounts" sub={data ? `${data.accounts.length} accounts · net worth ${money(data.totals.net, { whole: true })}` : ' '}
         actions={<>
-          <Button size="sm" icon={<Plus size={15} />} onClick={() => setEditing('new')}>Manual account</Button>
+          <Button size="sm" variant={session?.config.plaidEnabled ? 'secondary' : 'primary'} icon={<Plus size={15} />} onClick={() => setEditing('new')}>Add account</Button>
           {session?.config.plaidEnabled && <Button size="sm" variant="primary" icon={<Link2 size={15} />} onClick={connect.start} loading={connect.busy} disabled={!plaidOn} title={demo ? 'Not available in demo mode' : undefined}>Connect a bank</Button>}
         </>} />
-      {demo && <Callout className="mb-5">{session?.config.plaidEnabled ? <>You're exploring demo data. Sign out and use <b>Continue with Plaid</b> to connect a real bank.</> : <>You're exploring demo data. Everything works except bank linking, which is switched off for now. Add your own accounts with Manual account.</>}</Callout>}
+      {demo && <Callout className="mb-5">{session?.config.plaidEnabled ? <>You're exploring demo data. Sign out and use <b>Continue with Plaid</b> to connect a real bank.</> : <>You are exploring demo data. Sign out and create your own passcode to start fresh with your real numbers.</>}</Callout>}
       {!demo && session?.config.plaidEnabled && !session.config.plaidConfigured && <Callout tone="warn" className="mb-5">Plaid isn't configured on this server yet. Add your keys to <code className="text-[12px]">.env</code> to connect banks.</Callout>}
 
       <Card className="mb-6 anim-up">
@@ -86,7 +86,7 @@ export function Accounts() {
       )}
 
       {!data ? <Skeleton className="h-64" /> : data.accounts.length === 0 ? (
-        <Card><EmptyState icon={<Landmark />} title="No accounts yet" body="Connect a bank with Plaid, or add accounts by hand to track cash, property, crypto and more." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Add an account</Button>} /></Card>
+        <Card><EmptyState icon={<Landmark />} title="No accounts yet" body="Add your accounts by hand: checking, savings, cards, cash, property, crypto. Balances update as you log transactions." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Add an account</Button>} /></Card>
       ) : (
         <div className="space-y-6">
           {GROUPS.map((g) => {
@@ -152,19 +152,22 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
   const [institution, setInstitution] = useState('');
   const [balance, setBalance] = useState('');
   const [inNet, setInNet] = useState(true);
+  const [apr, setApr] = useState('');
+  const [minPay, setMinPay] = useState('');
   useEffect(() => {
     if (!target) return;
-    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); }
-    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); }
+    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); }
+    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
   const debt = type === 'credit' || type === 'loan';
   const save = useAction(() => {
+    const debtBits = { apr: Number(apr) || 0, min_payment: Math.abs(toCents(minPay || '0')) };
     const cents = Math.abs(toCents(balance || '0')) * (debt ? -1 : Math.sign(toCents(balance || '0')) || 1);
-    return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0') })
-      : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
+    return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0'), ...(debt ? debtBits : {}) })
+      : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, ...(debt ? debtBits : {}), ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
   }, { success: 'Saved', onSuccess: onClose });
   return (
-    <Modal open={Boolean(target)} onClose={onClose} title={isNew ? 'Add manual account' : 'Edit account'} description={isNew ? 'Track anything Plaid can’t reach: cash, property, crypto, a loan from a friend.' : undefined}
+    <Modal open={Boolean(target)} onClose={onClose} title={isNew ? 'Add manual account' : 'Edit account'} description={isNew ? 'Checking, cards, cash, property, crypto, a loan from a friend. Anything you want to track.' : undefined}
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>{isNew ? 'Add account' : 'Save'}</Button></>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Emergency cash" maxLength={80} autoFocus /></Field>
@@ -177,6 +180,7 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
             <Field label={debt ? 'Amount owed' : 'Current balance'} hint={debt ? 'Enter what you owe as a positive number.' : 'Manual accounts update as you add transactions.'}><MoneyInput value={balance} onChange={setBalance} placeholder="0.00" /></Field>
           </>
         )}
+        {debt && <div className="grid grid-cols-2 gap-3"><Field label="APR (%)" hint="Used by the debt payoff planner."><Input inputMode="decimal" value={apr} onChange={(e) => setApr(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="22.9" /></Field><Field label="Minimum payment"><MoneyInput value={minPay} onChange={setMinPay} placeholder="35.00" /></Field></div>}
         <div className="flex items-center justify-between rounded-xl border border-line p-3.5"><div><p className="text-sm font-medium">Include in net worth</p><p className="text-xs text-muted">Turn off for accounts you want to track separately.</p></div><Switch checked={inNet} onChange={setInNet} label="Include in net worth" /></div>
       </div>
     </Modal>

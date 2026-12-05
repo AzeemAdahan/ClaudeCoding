@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Sankey, Tooltip, XAxis, YAxis, Layer } from 'recharts';
 import { ArrowRight, Repeat, TrendingDown, TrendingUp } from 'lucide-react';
-import { useApi, useBudgets, useGoals, useRecurring, useUpcoming, useAccounts } from '../lib/hooks';
+import { useApi, useBudgets, useGoals, useRecurring, useUpcoming, useAccounts, usePlan, useInsights, useForecast } from '../lib/hooks';
 import { dueIn, fmtDate, fmtMonth, money, moneyWhole, pct, FREQ_LABEL, rangeLabel } from '../lib/format';
 import type { AccountsResponse, CategorySpend, NetWorthData, Tx, TxList } from '../lib/types';
 import { Icon } from '../lib/icons';
@@ -185,21 +185,21 @@ export function BudgetProgressWidget({ config }: WidgetProps) {
   const { data } = useBudgets();
   if (!data) return <Loading h="h-56" />;
   if (!data.items.length) return <EmptyState icon={<Icon name="target" />} title="No budgets yet" body="Set monthly limits for the categories you want to watch." action={<Link to="/budgets" className="text-brand text-sm font-medium">Create a budget</Link>} />;
-  const items = [...data.items].sort((a, b) => b.spent / b.amount - a.spent / a.amount).slice(0, config.limit || 6);
+  const items = [...data.items].sort((a, b) => b.spent / Math.max(1, b.available) - a.spent / Math.max(1, a.available)).slice(0, config.limit || 6);
   return (
     <div>
-      <p className="text-[13px] text-muted mb-4"><span className="num font-semibold text-ink text-lg">{money(data.totals.spent, { whole: true })}</span> of {money(data.totals.budgeted, { whole: true })} budgeted</p>
+      <p className="text-[13px] text-muted mb-4"><span className="num font-semibold text-ink text-lg">{money(data.totals.spent, { whole: true })}</span> of {money(data.totals.available, { whole: true })} budgeted</p>
       <ul className="space-y-3.5">
         {items.map((b) => {
-          const tone = budgetTone(b.spent, b.amount);
-          const left = b.amount - b.spent;
+          const tone = budgetTone(b.spent, b.available);
+          const left = b.available - b.spent;
           return (
             <li key={b.id}>
               <div className="flex items-center justify-between text-sm mb-1.5 gap-3">
                 <span className="flex items-center gap-2 font-medium truncate"><i className="size-2.5 rounded-[3px]" style={{ background: b.color }} />{b.name}</span>
                 <span className={cx('num text-[13px] shrink-0', tone === 'neg' ? 'text-neg font-medium' : 'text-muted')}>{left >= 0 ? `${money(left, { whole: true })} left` : `${money(-left, { whole: true })} over`}</span>
               </div>
-              <Progress value={b.spent / b.amount} tone={tone} />
+              <Progress value={b.available > 0 ? b.spent / b.available : 1} tone={tone} />
             </li>
           );
         })}
@@ -415,3 +415,87 @@ export function NoteWidget({ config }: WidgetProps) {
   return config.text ? <p className="text-sm whitespace-pre-wrap leading-relaxed">{config.text}</p> : <p className="text-sm text-muted">Empty note. Open settings to write something.</p>;
 }
 
+
+/* ---------------- Plan, safe to spend, insights, forecast, debt ---------------- */
+export function PlanTodayWidget(_: WidgetProps) {
+  const { data } = usePlan();
+  if (!data) return <Loading h="h-40" />;
+  const rows = data.groups.flatMap((g) => g.items);
+  if (!rows.length) return <EmptyState icon={<Icon name="check" />} title="Nothing planned today" body="Add checks and bills to your plan." action={<Link to="/" className="text-brand text-sm font-medium">Open plan</Link>} />;
+  return (
+    <div>
+      <div className="flex items-center gap-3 mb-3"><span className="text-sm font-semibold num">{data.stats.done} of {data.stats.total}</span><Progress value={data.stats.total ? data.stats.done / data.stats.total : 0} className="flex-1" height={6} /></div>
+      <ul className="space-y-2">
+        {rows.slice(0, 6).map((r) => (
+          <li key={r.key} className="flex items-center gap-2.5 text-sm"><span className={cx('size-5 rounded-full border-2 grid place-items-center shrink-0', r.done ? 'bg-brand border-brand' : 'border-line')}>{r.done && <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5.2 4.2 7.4 8 3" fill="none" stroke="var(--on-brand)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>}</span><span className={cx('truncate', r.done && 'text-subtle line-through')}>{r.title}</span></li>
+        ))}
+      </ul>
+      <Link to="/" className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-brand">Open plan <ArrowRight size={14} /></Link>
+    </div>
+  );
+}
+
+export function SafeToSpendWidget(_: WidgetProps) {
+  const { data } = usePlan();
+  if (!data) return <Loading h="h-28" />;
+  const s = data.safe;
+  if (s.mode === 'none') return <p className="text-sm text-muted">Set a budget or log a few weeks of spending and this fills in.</p>;
+  return (
+    <div>
+      <p className="text-[13px] font-medium text-muted">Safe to spend today</p>
+      <p className="text-[30px] leading-9 font-semibold tracking-tight num mt-1.5">{money(Math.max(0, s.per_day), { whole: true })}</p>
+      <p className="text-xs text-subtle mt-1 num">{s.left >= 0 ? `${money(s.left, { whole: true })} left for ${s.days_left} more days` : `${money(-s.left, { whole: true })} over for the month`}</p>
+    </div>
+  );
+}
+
+export function InsightsWidget({ config }: WidgetProps) {
+  const { data } = useInsights();
+  if (!data) return <Loading h="h-40" />;
+  if (!data.length) return <p className="text-sm text-muted">Nothing unusual. Quiet is good.</p>;
+  const dot = { good: 'bg-pos', warn: 'bg-warn', bad: 'bg-neg', info: 'bg-brand' };
+  return (
+    <ul className="space-y-3.5">
+      {data.slice(0, Number(config.limit) || 4).map((i) => (
+        <li key={i.id} className="flex gap-3"><span className={cx('size-2 rounded-full mt-1.5 shrink-0', dot[i.tone])} />
+          <div className="min-w-0"><p className="text-sm font-medium leading-snug">{i.to ? <Link to={i.to} className="hover:text-brand">{i.title}</Link> : i.title}</p><p className="text-[13px] text-muted mt-0.5">{i.body}</p></div></li>
+      ))}
+    </ul>
+  );
+}
+
+export function ForecastWidget({ config }: WidgetProps) {
+  const { data } = useForecast(Number(config.days) || 60);
+  if (!data) return <Loading h="h-56" />;
+  if (!data.has_cash) return <p className="text-sm text-muted">Add a checking or cash account to see a forecast.</p>;
+  const neg = data.low && data.low.balance < 0;
+  return (
+    <div>
+      <div className="flex flex-wrap gap-x-6 gap-y-1 mb-3 text-[13px] text-muted"><span>Lowest <b className={cx('num font-semibold', neg ? 'text-neg' : 'text-ink')}>{data.low ? money(data.low.balance, { whole: true }) : '—'}</b></span><span>In {Number(config.days) || 60} days <b className="num font-semibold text-ink">{money(data.end, { whole: true })}</b></span></div>
+      <div style={{ height: CHART_H - 40 }}>
+        <ResponsiveContainer>
+          <AreaChart data={data.points} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+            <defs><linearGradient id="wfc" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--s1)" stopOpacity={0.28} /><stop offset="100%" stopColor="var(--s1)" stopOpacity={0.02} /></linearGradient></defs>
+            <CartesianGrid {...GRID} /><XAxis dataKey="date" {...AXIS} tickFormatter={(d: string) => fmtDate(d)} minTickGap={40} /><YAxis {...AXIS} width={48} tickFormatter={compactTick} />
+            <Tooltip content={({ active, payload }) => active && payload?.length ? <TipBox title={fmtDate(payload[0].payload.date)} rows={[{ label: 'Balance', value: money(payload[0].payload.balance, { whole: true }), color: 'var(--s1)' }]} /> : null} />
+            <Area dataKey="balance" type="monotone" stroke="var(--s1)" strokeWidth={2} fill="url(#wfc)" />
+          </AreaChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+export function DebtPayoffWidget(_: WidgetProps) {
+  const { data } = useApi<{ total: number; minimums: number; debts: unknown[]; plan: { payoff_date: string | null; capped: boolean } }>('/debts', { extra: 0 });
+  if (!data) return <Loading h="h-28" />;
+  if (!data.debts.length) return <p className="text-sm text-muted">No debts. Enjoy that.</p>;
+  return (
+    <div>
+      <p className="text-[13px] font-medium text-muted">Total owed</p>
+      <p className="text-[28px] leading-9 font-semibold tracking-tight num mt-1.5">{money(data.total, { whole: true })}</p>
+      <p className="text-xs text-subtle mt-1">{data.plan.capped ? 'Set APR and minimums to see a date' : data.plan.payoff_date ? `Debt free ${fmtDate(data.plan.payoff_date, { year: true })} at minimums` : ''}</p>
+      <Link to="/debts" className="mt-3 inline-flex items-center gap-1 text-[13px] font-medium text-brand">Payoff planner <ArrowRight size={14} /></Link>
+    </div>
+  );
+}

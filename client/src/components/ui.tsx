@@ -4,20 +4,20 @@ import clsx from 'clsx';
 import { Check, ChevronDown, Info, Loader2, X, AlertTriangle } from 'lucide-react';
 import { Icon } from '../lib/icons';
 import { dismiss, useToasts } from '../lib/store';
-import { initials, money } from '../lib/format';
+import { currencySymbol, initials, money } from '../lib/format';
 
 export const cx = clsx;
 
 /* ---------- Buttons ---------- */
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft';
 const VARIANT: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-strong shadow-sm shadow-brand/20 dark:text-[#0a0d14]',
+  primary: 'bg-pill text-on-pill hover:opacity-90 shadow-sm',
   secondary: 'bg-surface text-ink border border-line hover:bg-surface-2 shadow-card',
   ghost: 'text-muted hover:bg-surface-2 hover:text-ink',
-  danger: 'bg-neg text-white hover:opacity-90 dark:text-[#0a0d14]',
+  danger: 'bg-neg text-white hover:opacity-90 dark:text-[#1a0b08]',
   soft: 'bg-brand-soft text-brand hover:brightness-95',
 };
-const SIZE = { sm: 'h-8 px-3 text-[13px] gap-1.5 rounded-lg', md: 'h-10 px-4 text-sm gap-2 rounded-xl', lg: 'h-12 px-6 text-[15px] gap-2.5 rounded-xl' };
+const SIZE = { sm: 'h-8 px-3.5 text-[13px] gap-1.5 rounded-full', md: 'h-10 px-5 text-sm gap-2 rounded-full', lg: 'h-12 px-6 text-[15px] gap-2.5 rounded-2xl' };
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: keyof typeof SIZE; loading?: boolean; icon?: ReactNode }>(
   ({ variant = 'secondary', size = 'md', loading, icon, className, children, disabled, ...p }, ref) => (
@@ -146,7 +146,7 @@ export function Callout({ tone = 'info', children, className }: { tone?: 'info' 
 }
 
 /* ---------- Form controls ---------- */
-const control = 'w-full h-10 rounded-xl border border-line bg-surface px-3 text-sm text-ink placeholder:text-subtle transition-colors hover:border-subtle/60 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 disabled:opacity-60';
+const control = 'w-full h-11 rounded-2xl border border-line bg-surface px-3.5 text-sm text-ink placeholder:text-subtle transition-colors hover:border-subtle/60 focus:border-brand focus:outline-none focus:ring-3 focus:ring-brand/15 disabled:opacity-60';
 
 export function Field({ label, hint, error, children, className }: { label?: string; hint?: ReactNode; error?: string; children: ReactNode; className?: string }) {
   return (
@@ -161,7 +161,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(({ className, ...p }, ref) => <textarea ref={ref} className={cx(control, 'h-auto py-2.5 min-h-20', className)} {...p} />);
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { compact?: boolean }>(({ className, children, compact, ...p }, ref) => (
   <div className="relative">
-    <select ref={ref} className={cx(control, 'appearance-none pr-9 cursor-pointer', compact && 'h-9 text-[13px] rounded-lg', className)} {...p}>{children}</select>
+    <select ref={ref} className={cx(control, 'appearance-none pr-9 cursor-pointer', compact && 'h-9 text-[13px] rounded-xl', className)} {...p}>{children}</select>
     <ChevronDown size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" />
   </div>
 ));
@@ -169,8 +169,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 export function MoneyInput({ value, onChange, className, ...p }: { value: string; onChange: (v: string) => void; className?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
   return (
     <div className="relative">
-      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle text-sm pointer-events-none">$</span>
-      <input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9.\-]/g, ''))} className={cx(control, 'pl-7 num', className)} {...p} />
+      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-subtle text-sm pointer-events-none">{currencySymbol()}</span>
+      <input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value.replace(/[^0-9.\-]/g, ''))} className={cx(control, 'pl-8 num', className)} {...p} />
     </div>
   );
 }
@@ -178,7 +178,7 @@ export function MoneyInput({ value, onChange, className, ...p }: { value: string
 export function Checkbox({ checked, onChange, label, className }: { checked: boolean; onChange: (v: boolean) => void; label?: ReactNode; className?: string }) {
   return (
     <label className={cx('inline-flex items-center gap-2.5 cursor-pointer select-none text-sm', className)}>
-      <span className={cx('size-[18px] rounded-[6px] border grid place-items-center transition-colors shrink-0', checked ? 'bg-brand border-brand text-white dark:text-[#0a0d14]' : 'border-subtle/60 bg-surface')}>
+      <span className={cx('size-[18px] rounded-[6px] border grid place-items-center transition-colors shrink-0', checked ? 'bg-brand border-brand text-on-brand' : 'border-subtle/60 bg-surface')}>
         {checked && <Check size={13} strokeWidth={3.2} />}
       </span>
       <input type="checkbox" className="sr-only" checked={checked} onChange={(e) => onChange(e.target.checked)} />
@@ -251,7 +251,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
   return createPortal(
     <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4">
       <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] anim-fade" onClick={onClose} />
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('relative w-full bg-surface border border-line sm:rounded-2xl rounded-t-2xl shadow-2xl anim-pop max-h-[92dvh] flex flex-col', w)}>
+      <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={cx('relative w-full bg-surface border border-line sm:rounded-3xl rounded-t-3xl shadow-2xl anim-pop max-h-[92dvh] flex flex-col', w)}>
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3">
           <div>
             <h2 id={titleId} className="text-lg font-semibold tracking-tight">{title}</h2>
@@ -324,7 +324,7 @@ export function ToastHost() {
     <div className="fixed z-[60] bottom-4 left-1/2 -translate-x-1/2 sm:left-auto sm:right-4 sm:translate-x-0 flex flex-col gap-2 w-[min(92vw,380px)] pointer-events-none" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className="pointer-events-auto anim-pop flex items-start gap-3 rounded-xl border border-line bg-surface shadow-xl px-4 py-3 text-sm">
-          <span className={cx('mt-0.5 size-5 rounded-full grid place-items-center shrink-0 text-white dark:text-[#0a0d14]', t.kind === 'error' ? 'bg-neg' : t.kind === 'success' ? 'bg-pos' : 'bg-brand')}>
+          <span className={cx('mt-0.5 size-5 rounded-full grid place-items-center shrink-0 text-on-brand', t.kind === 'error' ? 'bg-neg' : t.kind === 'success' ? 'bg-pos' : 'bg-brand')}>
             {t.kind === 'error' ? <X size={12} strokeWidth={3} /> : <Check size={12} strokeWidth={3} />}
           </span>
           <p className="flex-1 min-w-0">{t.text}</p>

@@ -1,45 +1,52 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Lock, PlayCircle, ShieldCheck, Sparkles, Landmark } from 'lucide-react';
+import { ArrowRight, CalendarCheck, Check, Lock, PlayCircle, ShieldCheck, Landmark, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { toast } from '../lib/store';
 import type { AppConfig } from '../lib/types';
 import { usePlaid } from '../components/plaid';
 import { Logo } from '../components/Layout';
-import { Button, Callout } from '../components/ui';
+import { Button, Callout, cx, Field, Input } from '../components/ui';
 
 export function signInWithPlaid(publicToken: string) {
   return api.post<{ created: boolean }>('/auth/plaid', { public_token: publicToken });
 }
 
+/** Decorative preview of the plan screen. Static, not real data. */
 function Preview() {
-  // Decorative product preview. Static, not real data.
+  const days = [['M', 6], ['T', 7], ['W', 8], ['T', 9], ['F', 10], ['S', 11], ['S', 12]] as const;
+  const rows = [['Log today\'s spending', 'Habit · Evening', true], ['Move $50 to Emergency fund', 'Weekly saving', true], ['Pay rent', 'Bill · $1,450', false]] as const;
   return (
-    <div className="relative w-full max-w-md mx-auto select-none" aria-hidden>
-      <div className="rounded-2xl bg-white/95 text-slate-900 p-5 shadow-2xl shadow-black/20 anim-up">
-        <p className="text-xs font-medium text-slate-500">Net worth</p>
-        <p className="text-3xl font-semibold tracking-tight mt-1 num">$67,975.40</p>
-        <p className="text-xs text-emerald-600 font-medium mt-1">▲ $4,262 this month</p>
-        <svg viewBox="0 0 300 80" className="w-full mt-3"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#5b5bd6" stopOpacity=".35" /><stop offset="1" stopColor="#5b5bd6" stopOpacity="0" /></linearGradient></defs>
-          <path d="M0 62 C30 58 50 60 80 48 S130 44 160 34 S230 30 300 8 V80 H0Z" fill="url(#g)" /><path d="M0 62 C30 58 50 60 80 48 S130 44 160 34 S230 30 300 8" fill="none" stroke="#5b5bd6" strokeWidth="2.5" strokeLinecap="round" /></svg>
-      </div>
-      <div className="absolute -bottom-10 -left-6 w-60 rounded-2xl bg-white/95 text-slate-900 p-4 shadow-2xl shadow-black/20 anim-up" style={{ animationDelay: '.12s' }}>
-        <p className="text-xs font-medium text-slate-500 mb-2">Due this week</p>
-        {[['Netflix', '$17.99', '#e50914'], ['Comcast', '$64.99', '#257de0'], ['Geico', '$132.40', '#00b894']].map(([n, a, c]) => (
-          <div key={n} className="flex items-center justify-between text-sm py-1"><span className="flex items-center gap-2"><i className="size-2 rounded-full" style={{ background: c }} />{n}</span><span className="num font-medium">{a}</span></div>
-        ))}
-      </div>
-      <div className="absolute -top-6 -right-4 rounded-2xl bg-white/95 text-slate-900 px-4 py-3 shadow-2xl shadow-black/20 anim-up" style={{ animationDelay: '.22s' }}>
-        <p className="text-xs text-slate-500">Savings rate</p><p className="text-xl font-semibold num">28.4%</p>
+    <div className="relative w-full max-w-sm mx-auto select-none -rotate-2" aria-hidden>
+      <div className="rounded-[32px] bg-white text-slate-900 p-5 shadow-2xl shadow-black/30 anim-up">
+        <p className="text-xs text-slate-400">Thursday, December 4</p>
+        <p className="text-2xl font-semibold tracking-tight">Your plan</p>
+        <div className="grid grid-cols-7 gap-1.5 mt-4">
+          {days.map(([l, d], i) => (
+            <div key={i} className={cx('rounded-2xl py-1.5 text-center', i === 3 ? 'bg-[#1c3a2b] text-white' : 'bg-slate-50')}>
+              <p className="text-[9px] opacity-60">{l}</p><p className="text-sm font-semibold">{d}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 rounded-2xl bg-slate-50 p-3.5">
+          <div className="flex items-baseline gap-2"><span className="text-3xl font-light text-[#2f7d4f]">1</span><div><p className="text-sm font-semibold">Fund Emergency fund</p><p className="text-[11px] text-slate-500">$6,400 of $10,000 saved</p></div></div>
+          <div className="mt-2 h-1.5 rounded-full bg-slate-200"><div className="h-full w-[64%] rounded-full bg-[#2f7d4f]" /></div>
+        </div>
+        <div className="mt-3 space-y-2">
+          {rows.map(([t, s, done]) => (
+            <div key={t} className="flex items-center gap-2.5">
+              <span className={cx('size-6 rounded-lg grid place-items-center border', done ? 'bg-[#2f7d4f] border-[#2f7d4f] text-white' : 'border-slate-200')}>{done && <Check size={14} strokeWidth={3} />}</span>
+              <div className="flex-1 rounded-2xl bg-slate-50 px-3 py-2"><p className="text-[13px] font-medium">{t}</p><p className="text-[11px] text-slate-500">{s}</p></div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
 }
 
-export function SignIn({ config }: { config: AppConfig }) {
+function PlaidSignIn() {
   const qc = useQueryClient();
-  const [demoLoading, setDemoLoading] = useState(false);
-
   const { start, busy, node } = usePlaid({
     purpose: 'signin',
     fetchToken: async () => (await api.post<{ link_token: string }>('/auth/link-token')).link_token,
@@ -49,6 +56,34 @@ export function SignIn({ config }: { config: AppConfig }) {
       await qc.invalidateQueries();
     },
   });
+  return <>{<Button size="lg" className="w-full" onClick={start} loading={busy} icon={<Landmark size={17} />}>Continue with your bank</Button>}{node}</>;
+}
+
+export function SignIn({ config }: { config: AppConfig }) {
+  const qc = useQueryClient();
+  const setup = !config.hasOwner;
+  const [name, setName] = useState('');
+  const [pass, setPass] = useState('');
+  const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (setup) {
+      if (!name.trim()) return setError('What should we call you?');
+      if (pass.length < 6) return setError('Use at least 6 characters.');
+      if (pass !== again) return setError('The two passcodes do not match.');
+    }
+    setBusy(true);
+    try {
+      if (setup) await api.post('/auth/setup', { name: name.trim(), passcode: pass });
+      else await api.post('/auth/login', { passcode: pass });
+      await qc.invalidateQueries();
+    } catch (err) { setError((err as Error).message); setBusy(false); setPass(''); }
+  };
 
   const demo = async () => {
     setDemoLoading(true);
@@ -56,18 +91,20 @@ export function SignIn({ config }: { config: AppConfig }) {
     catch (e) { toast.error((e as Error).message); setDemoLoading(false); }
   };
 
+  const plaidOwnerOnly = config.hasOwner && !config.passcodeSet;
+
   return (
     <div className="min-h-dvh grid lg:grid-cols-[1.05fr_1fr]">
-      <section className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white" style={{ background: 'linear-gradient(135deg,#3b3bb3 0%,#5b5bd6 45%,#7c5ce0 100%)' }}>
-        <div className="absolute -top-32 -right-32 size-[28rem] rounded-full bg-white/10 blur-3xl" />
-        <div className="absolute -bottom-40 -left-24 size-[26rem] rounded-full bg-fuchsia-400/20 blur-3xl" />
+      <section className="hidden lg:flex relative overflow-hidden flex-col justify-between p-12 text-white" style={{ background: 'linear-gradient(145deg,#12281d 0%,#1c3a2b 50%,#2c5a40 100%)' }}>
+        <div className="absolute -top-32 -right-32 size-[28rem] rounded-full bg-emerald-300/10 blur-3xl" />
+        <div className="absolute -bottom-40 -left-24 size-[26rem] rounded-full bg-lime-200/10 blur-3xl" />
         <div className="relative flex items-center gap-2.5"><Logo size={36} /><span className="text-xl font-semibold tracking-tight">Ledger</span></div>
         <div className="relative my-10"><Preview /></div>
         <div className="relative">
-          <h2 className="text-3xl font-semibold tracking-tight leading-tight max-w-md">Every dollar, in one place. Fully yours.</h2>
+          <h2 className="text-3xl font-semibold tracking-tight leading-tight max-w-md">A calm plan for your money. Entirely yours.</h2>
           <ul className="mt-6 space-y-3 text-white/85 text-[15px]">
-            {[[Sparkles, 'Build your own dashboards, widgets and budgets'], [Landmark, 'Bills, subscriptions and income tracked automatically'], [ShieldCheck, 'Self-hosted. Your data never leaves your server']].map(([I, t]: any) => (
-              <li key={t} className="flex items-center gap-3"><span className="size-8 rounded-lg bg-white/15 grid place-items-center"><I size={17} /></span>{t}</li>
+            {[[CalendarCheck, 'A daily plan with habits, bills and goals'], [Sparkles, 'Budgets, debt payoff, forecasts and insights'], [ShieldCheck, 'Self-hosted. Your data never leaves your server']].map(([I, t]: any) => (
+              <li key={t} className="flex items-center gap-3"><span className="size-8 rounded-xl bg-white/12 grid place-items-center"><I size={17} /></span>{t}</li>
             ))}
           </ul>
         </div>
@@ -75,39 +112,39 @@ export function SignIn({ config }: { config: AppConfig }) {
 
       <section className="flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-sm anim-up">
-          <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold">Ledger</span></div>
-          <h1 className="text-[28px] font-semibold tracking-tight">{config.plaidEnabled ? 'Sign in' : 'Welcome to Ledger'}</h1>
-          <p className="text-muted mt-2 text-[15px] leading-relaxed">{config.plaidEnabled ? "Your bank is your login. Connect through Plaid and you're in. No password to remember." : 'Bank linking is switched off while you get familiar. Jump in with demo data and try everything.'}</p>
+          <div className="lg:hidden flex items-center gap-2.5 mb-10"><Logo /><span className="text-lg font-semibold tracking-tight">Ledger</span></div>
+          <h1 className="text-[30px] font-semibold tracking-tight">{setup ? 'Make it yours' : 'Welcome back'}</h1>
+          <p className="text-muted mt-2 text-[15px] leading-relaxed">
+            {setup ? 'Pick a passcode. Everything stays on your server, and no bank connection is needed.' : 'Enter your passcode to unlock your money.'}
+          </p>
 
-          <div className="mt-8 space-y-3">
-            {config.plaidEnabled && <Button variant="primary" size="lg" className="w-full" onClick={start} loading={busy} disabled={!config.plaidConfigured} icon={<Lock size={17} />}>
-              Continue with Plaid
-            </Button>}
-            {config.demoEnabled && (
-              <>
-                {config.plaidEnabled && <div className="flex items-center gap-3 text-xs text-subtle my-1"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>}
-                <Button size="lg" variant={config.plaidEnabled ? 'secondary' : 'primary'} className="w-full" onClick={demo} loading={demoLoading} icon={<PlayCircle size={18} />}>Explore with demo data<ArrowRight size={16} className="ml-auto opacity-60" /></Button>
-              </>
-            )}
-          </div>
-
-          {config.plaidEnabled && !config.plaidConfigured && (
-            <Callout tone="warn" className="mt-5">
-              <p className="font-medium">Plaid isn't connected yet</p>
-              <p className="text-muted mt-0.5">Add <code className="text-[12px] bg-surface-2 rounded px-1">PLAID_CLIENT_ID</code> and <code className="text-[12px] bg-surface-2 rounded px-1">PLAID_SECRET</code> to your <code className="text-[12px] bg-surface-2 rounded px-1">.env</code> and restart to sign in with your bank. The demo works without it.</p>
-            </Callout>
-          )}
-          {config.plaidConfigured && config.hasOwner && !config.allowSignups && (
-            <p className="text-[13px] text-muted mt-5">This Ledger is private. Sign in with the bank you originally connected.</p>
-          )}
-          {config.plaidConfigured && config.plaidEnv === 'sandbox' && (
-            <p className="text-[13px] text-muted mt-5">Sandbox mode: pick any bank and use <span className="font-medium text-ink">user_good</span> / <span className="font-medium text-ink">pass_good</span>.</p>
+          {!plaidOwnerOnly && (
+            <form onSubmit={submit} className="mt-7 space-y-3.5">
+              {setup && <Field label="Your name"><Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Sam" maxLength={40} autoComplete="given-name" /></Field>}
+              <Field label="Passcode" error={error && !setup ? error : undefined}>
+                <Input autoFocus={!setup} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={setup ? 'At least 6 characters' : 'Passcode'} autoComplete={setup ? 'new-password' : 'current-password'} />
+              </Field>
+              {setup && <Field label="Confirm passcode" error={error}><Input type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" /></Field>}
+              <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy} icon={<Lock size={16} />}>{setup ? 'Create my Ledger' : 'Unlock'}</Button>
+            </form>
           )}
 
-          {config.plaidEnabled && <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />Ledger never sees your bank password. Plaid handles the connection, and access tokens are encrypted on your server.</p>}
+          {config.plaidEnabled && (
+            <div className="mt-3"><PlaidSignIn /></div>
+          )}
+          {plaidOwnerOnly && !config.plaidEnabled && <Callout tone="warn" className="mt-6">This Ledger was created with bank sign-in, which is switched off. Turn on PLAID_ENABLED to get back in.</Callout>}
+
+          {config.demoEnabled && (
+            <>
+              <div className="flex items-center gap-3 text-xs text-subtle my-5"><span className="h-px flex-1 bg-line" />or<span className="h-px flex-1 bg-line" /></div>
+              <Button size="lg" className="w-full" onClick={demo} loading={demoLoading} icon={<PlayCircle size={18} />}>Explore with demo data<ArrowRight size={16} className="ml-auto opacity-60" /></Button>
+              <p className="text-xs text-subtle mt-2 text-center">Sample data in a separate sandbox. It does not touch your own.</p>
+            </>
+          )}
+
+          <p className="flex items-start gap-2 text-xs text-subtle mt-8 leading-relaxed"><ShieldCheck size={15} className="shrink-0 mt-px" />Your passcode is hashed on your server and never leaves it. Nothing is sent to anyone else.</p>
         </div>
       </section>
-      {node}
     </div>
   );
 }

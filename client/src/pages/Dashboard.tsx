@@ -16,6 +16,7 @@ const COMPONENTS: Record<string, FC<W.WidgetProps>> = {
   budget_progress: W.BudgetProgressWidget, upcoming_bills: W.UpcomingBillsWidget, subscriptions: W.SubscriptionsWidget, recent_transactions: W.RecentTransactionsWidget,
   accounts: W.AccountsWidget, money_flow: W.MoneyFlowWidget, top_merchants: W.TopMerchantsWidget, income_sources: W.IncomeSourcesWidget, category_trend: W.CategoryTrendWidget,
   goals: W.GoalsWidget, note: W.NoteWidget,
+  plan_today: W.PlanTodayWidget, safe_to_spend: W.SafeToSpendWidget, insights: W.InsightsWidget, forecast: W.ForecastWidget, debt_payoff: W.DebtPayoffWidget,
 };
 
 export function WidgetCard({ w, edit, dragging, onEdit, onDelete, dragProps }: { w: Widget; edit: boolean; dragging?: boolean; onEdit?: () => void; onDelete?: () => void; dragProps?: React.HTMLAttributes<HTMLDivElement> }) {

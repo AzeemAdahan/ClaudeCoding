@@ -28,7 +28,7 @@ export function Recurring() {
   useEffect(() => { if (sp.get('new')) { setEditing('new'); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
 
   const patch = useAction((v: { id: number; body: Record<string, unknown> }) => api.patch(`/recurring/${v.id}`, v.body), { success: 'Updated' });
-  const paid = useAction((id: number) => api.post(`/recurring/${id}/paid`), { success: 'Marked as paid' });
+  const paid = useAction((id: number) => api.post(`/recurring/${id}/paid`, { record: true }), { success: 'Marked paid and recorded' });
   const del = useAction((id: number) => api.del(`/recurring/${id}`), { success: 'Removed' });
   const scan = useAction(() => api.post<{ added: number }>('/recurring/detect'), { onSuccess: (r) => import('../lib/store').then((m) => m.toast.success(r.added ? `Found ${r.added} new recurring ${r.added === 1 ? 'item' : 'items'}` : 'No new recurring items found')) });
 

@@ -1,6 +1,8 @@
 let currency = 'USD';
 export const setCurrency = (c: string) => { currency = c || 'USD'; };
 
+export const currencySymbol = () => new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(0).find((p) => p.type === 'currency')?.value ?? '$';
+
 const cache = new Map<string, Intl.NumberFormat>();
 const nf = (key: string, opts: Intl.NumberFormatOptions) => {
   const k = currency + key;

@@ -35,6 +35,11 @@ export const WIDGETS: WidgetMeta[] = [
   { type: 'income_sources', label: 'Income sources', description: 'Who pays you, and how much.', icon: 'banknote', span: 6, config: { range: 'last_90' }, fields: [R()] },
   { type: 'category_trend', label: 'Category trend', description: 'Track one category month by month.', icon: 'trending-up', span: 6, config: { range: 'last_12m' }, fields: [{ key: 'category_id', label: 'Category', kind: 'category', of: 'expense' }, R()] },
   { type: 'goals', label: 'Savings goals', description: 'Progress toward the things you are saving for.', icon: 'target', span: 6, config: {}, fields: [] },
+  { type: 'plan_today', label: 'Today\'s plan', description: 'Your checklist for today with a progress bar.', icon: 'check', span: 4, config: {}, fields: [] },
+  { type: 'safe_to_spend', label: 'Safe to spend', description: 'What you can spend today and still stay on budget.', icon: 'wallet', span: 4, config: {}, fields: [] },
+  { type: 'insights', label: 'Insights', description: 'Plain-English notes on spending pace, big charges and bills.', icon: 'sparkles', span: 6, config: { limit: 4 }, fields: [LIMIT(8)] },
+  { type: 'forecast', label: 'Cash forecast', description: 'Where your cash balance is heading.', icon: 'trending-up', span: 6, config: { days: 60 }, fields: [{ key: 'days', label: 'Look ahead (days)', kind: 'number', min: 14, max: 120 }] },
+  { type: 'debt_payoff', label: 'Debt payoff', description: 'Total owed and your debt free date.', icon: 'credit-card', span: 4, config: {}, fields: [] },
   { type: 'note', label: 'Note', description: 'A text note for reminders, plans or rules of thumb.', icon: 'file-text', span: 4, config: { text: '' }, fields: [{ key: 'text', label: 'Text', kind: 'text' }] },
 ];
 export const WIDGET_BY_TYPE: Record<string, WidgetMeta> = Object.fromEntries(WIDGETS.map((w) => [w.type, w]));

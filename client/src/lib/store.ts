@@ -32,3 +32,39 @@ export function applyTheme(t: Theme) {
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => getTheme() === 'system' && applyTheme('system'));
 export const useTheme = () => useSyncExternalStore((cb) => (themeSubs.add(cb), () => themeSubs.delete(cb)), getTheme);
+
+// ---- accent color ----
+export type Accent = 'sage' | 'ocean' | 'plum' | 'terra' | 'slate';
+export const ACCENTS: { key: Accent; label: string; color: string }[] = [
+  { key: 'sage', label: 'Sage', color: '#2f7d4f' }, { key: 'ocean', label: 'Ocean', color: '#2a6fdb' }, { key: 'plum', label: 'Plum', color: '#8a4bb8' },
+  { key: 'terra', label: 'Terracotta', color: '#c4622d' }, { key: 'slate', label: 'Slate', color: '#475569' },
+];
+const accentSubs = new Set<() => void>();
+export const getAccent = (): Accent => (localStorage.getItem('ledger-accent') as Accent) || 'sage';
+export function applyAccent(a: Accent) {
+  localStorage.setItem('ledger-accent', a);
+  document.documentElement.dataset.accent = a;
+  accentSubs.forEach((f) => f());
+}
+export const useAccent = () => useSyncExternalStore((cb) => (accentSubs.add(cb), () => accentSubs.delete(cb)), getAccent);
+
+// ---- privacy mode (blur every number) ----
+const privSubs = new Set<() => void>();
+export const getPrivate = () => localStorage.getItem('ledger-private') === '1';
+export function setPrivate(on: boolean) {
+  localStorage.setItem('ledger-private', on ? '1' : '0');
+  document.documentElement.dataset.private = on ? '1' : '0';
+  privSubs.forEach((f) => f());
+}
+export const usePrivate = () => useSyncExternalStore((cb) => (privSubs.add(cb), () => privSubs.delete(cb)), getPrivate);
+
+// ---- global overlays (quick add, command palette) ----
+interface UiState { quickAdd: null | { kind?: 'expense' | 'income' | 'transfer' }; palette: boolean }
+let ui: UiState = { quickAdd: null, palette: false };
+const uiSubs = new Set<() => void>();
+const setUi = (patch: Partial<UiState>) => { ui = { ...ui, ...patch }; uiSubs.forEach((f) => f()); };
+export const openQuickAdd = (kind?: 'expense' | 'income' | 'transfer') => setUi({ quickAdd: { kind } });
+export const closeQuickAdd = () => setUi({ quickAdd: null });
+export const openPalette = () => setUi({ palette: true });
+export const closePalette = () => setUi({ palette: false });
+export const useUi = () => useSyncExternalStore((cb) => (uiSubs.add(cb), () => uiSubs.delete(cb)), () => ui);

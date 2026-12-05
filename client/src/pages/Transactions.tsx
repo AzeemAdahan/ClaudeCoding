@@ -9,18 +9,20 @@ import type { Category, Tx, TxList } from '../lib/types';
 import { AccountSelect, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
 import { Avatar, Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
+import { openQuickAdd } from '../lib/store';
 
 const PAGE = 50;
 type KindFilter = '' | 'expense' | 'income' | 'transfer';
 
 export function Transactions() {
   const [sp, setSp] = useSearchParams();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(sp.get('q') ?? '');
+  const [review, setReview] = useState(sp.get('review') === '1');
   const dq = useDebounced(q);
   const [account, setAccount] = useState<number | ''>('');
   const [category, setCategory] = useState<string>('');
   const [kind, setKind] = useState<KindFilter>('');
-  const [range, setRange] = useState('last_90');
+  const [range, setRange] = useState(sp.get('review') === '1' ? 'all' : 'last_90');
   const [sort, setSort] = useState<'date' | 'amount'>('date');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
@@ -32,10 +34,11 @@ export function Transactions() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data: cats } = useCategories();
 
-  useEffect(() => { if (sp.get('new')) { setAdding(true); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
-  useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, account, category, kind, range, sort, dir]);
+  useEffect(() => { if (sp.get('new')) { openQuickAdd(); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
+  useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); }, [sp]);
+  useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, account, category, kind, range, sort, dir, review]);
 
-  const filters = { q: dq, account_id: account, category_id: category, kind, ...rangeDates(range), sort, dir };
+  const filters = { q: dq, account_id: account, category_id: category, kind, ...rangeDates(range), sort, dir, review: review ? '1' : '' };
   const { data, isFetching } = useApi<TxList>('/transactions', { ...filters, limit: PAGE, offset: page * PAGE });
 
   const groups = useMemo(() => {
@@ -50,9 +53,10 @@ export function Transactions() {
   }, [data, sort]);
 
   const bulk = useAction((v: { action: string; category_id?: number | null }) => api.post('/transactions/bulk', { ids: [...selected], ...v }), { onSuccess: () => { setSelected(new Set()); setPickBulk(false); setConfirmDelete(false); }, success: 'Updated' });
+  const confirmAll = useAction(() => api.post('/transactions/bulk', { ids: (data?.items ?? []).map((t) => t.id), action: 'confirm' }), { success: 'Confirmed' });
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allOnPage = data?.items.length ? data.items.every((t) => selected.has(t.id)) : false;
-  const filtered = Boolean(dq || account || category || kind);
+  const filtered = Boolean(dq || account || category || kind || review);
   const exportUrl = '/api/transactions/export.csv' + qs({ ...filters, q: dq });
 
   return (
@@ -61,9 +65,15 @@ export function Transactions() {
         actions={<>
           <Button size="sm" icon={<FileUp size={15} />} onClick={() => setImporting(true)}>Import CSV</Button>
           <a href={exportUrl} download><Button size="sm" icon={<ArrowDownToLine size={15} />}>Export</Button></a>
-          <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setAdding(true)}>Add</Button>
+          <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => openQuickAdd()}>Add</Button>
         </>} />
 
+      {review && (
+        <div className="mb-4 rounded-[22px] bg-brand-soft border border-line p-4 flex items-center gap-3 anim-up">
+          <div className="flex-1"><p className="font-semibold">Review inbox</p><p className="text-sm text-muted">Transactions captured from your phone. Fix the category if it is off, then confirm.</p></div>
+          <Button variant="primary" size="sm" disabled={!data?.items.length} loading={confirmAll.isPending} onClick={() => confirmAll.mutate()}>Confirm all</Button>
+        </div>
+      )}
       <Card pad={false} className="mb-4 anim-up">
         <div className="p-3 sm:p-4 flex flex-wrap gap-2.5 items-center">
           <div className="relative flex-1 min-w-52"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search merchants, notes, tags…" className="pl-9 h-9 text-[13px] rounded-lg" aria-label="Search transactions" /></div>
@@ -74,7 +84,7 @@ export function Transactions() {
             {(cats ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
           <Segmented size="sm" value={kind} onChange={setKind} options={[{ value: '', label: 'All' }, { value: 'expense', label: 'Spending' }, { value: 'income', label: 'Income' }, { value: 'transfer', label: 'Transfers' }]} />
-          {filtered && <button onClick={() => { setQ(''); setAccount(''); setCategory(''); setKind(''); }} className="text-[13px] text-brand font-medium hover:underline">Clear</button>}
+          {filtered && <button onClick={() => { setQ(''); setAccount(''); setCategory(''); setKind(''); if (review) { sp.delete('review'); sp.delete('q'); setSp(sp, { replace: true }); setReview(false); } }} className="text-[13px] text-brand font-medium hover:underline">Clear</button>}
         </div>
         {data && (
           <div className="px-4 py-2.5 border-t border-line bg-surface-2/50 flex flex-wrap items-center gap-x-6 gap-y-1 text-[13px] text-muted rounded-b-card">
@@ -93,8 +103,8 @@ export function Transactions() {
         {!data ? (
           <div className="p-4 space-y-3">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12" />)}</div>
         ) : data.items.length === 0 ? (
-          <EmptyState icon={<ArrowLeftRight />} title={filtered ? 'Nothing matches' : 'No transactions yet'} body={filtered ? 'Try loosening your filters.' : 'Connect a bank, import a CSV, or add one by hand.'}
-            action={!filtered ? <Button variant="primary" onClick={() => setAdding(true)} icon={<Plus size={16} />}>Add a transaction</Button> : undefined} />
+          <EmptyState icon={<ArrowLeftRight />} title={filtered ? 'Nothing matches' : 'No transactions yet'} body={review ? 'Nothing left to review. Nice.' : filtered ? 'Try loosening your filters.' : 'Add one by hand, import a CSV, or set up iPhone capture in Settings.'}
+            action={!filtered ? <Button variant="primary" onClick={() => openQuickAdd()} icon={<Plus size={16} />}>Add a transaction</Button> : undefined} />
         ) : (
           <div>
             <div className="hidden sm:flex items-center gap-3 px-4 py-2 border-b border-line text-[11.5px] uppercase tracking-wide font-semibold text-subtle">
@@ -114,7 +124,7 @@ export function Transactions() {
                     <span onClick={(e) => e.stopPropagation()} className="hidden sm:block"><Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} /></span>
                     <Avatar name={t.merchant} color={t.category_color} size={36} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
+                      <p className="text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
                       <p className="text-xs text-muted truncate">{t.account_name}{t.account_mask ? ` ··${t.account_mask}` : ''}{g.date ? '' : ` · ${fmtDate(t.date)}`}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
                     </div>
                     <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>
