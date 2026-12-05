@@ -104,4 +104,12 @@ export interface CalendarMonth {
   categories: { category_id: number | null; name: string; color: string; icon: string; amount: number; count: number; pct: number }[];
   weekdays: { dow: number; total: number; avg: number }[];
   bills: { date: string; name: string; amount: number; kind: string; recurring_id: number }[];
+  notes: { date: string; note: string }[];
+}
+
+export interface WeekRecap {
+  offset: number; start: string; end: string; through: string; elapsed: number; spent: number; count: number; prev_spent: number; prev_total: number; projected: number | null; free_days: number;
+  week: { date: string; spent: number; future: boolean }[];
+  top: { name: string; color: string; icon: string; amount: number; prev: number }[];
+  biggest: { merchant: string; amount: number; date: string } | null; busiest: { date: string; spent: number } | null;
 }

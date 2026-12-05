@@ -281,6 +281,13 @@ create table if not exists receipts (
   created_at text not null default (datetime('now'))
 );
 create index if not exists idx_receipts_tx on receipts(tx_id);
+create table if not exists day_notes (
+  id integer primary key autoincrement,
+  user_id integer not null references users(id) on delete cascade,
+  date text not null,
+  note text not null,
+  unique (user_id, date)
+);
 create table if not exists widgets (
   id integer primary key autoincrement,
   dashboard_id integer not null references dashboards(id) on delete cascade,

@@ -9,6 +9,7 @@ import { toast, useShowIncome } from '../lib/store';
 import { Icon, ICON_CHOICES } from '../lib/icons';
 import type { PlanRow, PlanItem, Priority } from '../lib/types';
 import { BackupBanner } from '../components/BackupBanner';
+import { WeekRecap } from '../components/WeekRecap';
 import { Button, ConfirmModal, Field, Input, Modal, MoneyInput, Progress, Segmented, Select, Skeleton, cx } from '../components/ui';
 
 const GROUP_LABEL: Record<string, string> = { bills: 'Bills', morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', anytime: 'Anytime' };
@@ -148,6 +149,8 @@ export function Plan() {
           </p>
         </div>
       )}
+
+      {isToday && <WeekRecap />}
 
       {/* Progress summary */}
       {data.stats.total > 0 && (

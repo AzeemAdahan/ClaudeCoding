@@ -650,3 +650,46 @@ test('calendar month: per-day spending, categories, weekday pattern and last mon
   assert.equal(withIncome.days.find((d: any) => d.date === '2019-03-05').income, 9000);
   assert.ok((await api('/transactions/calendar')).json.month.length === 7, 'defaults to this month');
 });
+
+test('day notes: save, edit, clear, show on the calendar and survive a backup', async () => {
+  assert.equal((await api('/day-notes/not-a-date', { method: 'PUT', body: { note: 'x' } })).status, 400);
+  assert.equal((await api('/day-notes?month=bad')).status, 400);
+  const put = (date: string, note: string) => api(`/day-notes/${date}`, { method: 'PUT', body: { note } });
+  assert.equal((await put('2019-03-04', '  Birthday dinner  ')).json.note, 'Birthday dinner');
+  await put('2019-03-04', 'Birthday dinner for Sam');
+  await put('2019-03-10', 'Car repair');
+  const cal = (await api('/transactions/calendar?month=2019-03')).json;
+  assert.deepEqual(cal.notes.map((n: any) => [n.date, n.note]), [['2019-03-04', 'Birthday dinner for Sam'], ['2019-03-10', 'Car repair']]);
+  assert.equal((await api('/day-notes?month=2019-03')).json.length, 2);
+  assert.equal((await put('2019-03-04', 'x'.repeat(501))).status, 400);
+
+  const bak = (await api('/settings/export')).json;
+  assert.ok(bak.day_notes.some((n: any) => n.date === '2019-03-10'));
+  assert.equal((await api('/settings/import', { body: { confirm: 'RESTORE', data: bak } })).status, 200);
+  assert.equal((await api('/day-notes?month=2019-03')).json.length, 2);
+
+  await put('2019-03-10', '   ');
+  assert.equal((await api('/day-notes?month=2019-03')).json.length, 1, 'an empty note removes it');
+});
+
+test('weekly recap: this week so far, last week, top categories and quiet days', async () => {
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const lastWeekDay = day(-7);
+  await api('/transactions', { body: { account_id: chk.id, date: lastWeekDay, amount: -4000, name: 'Zr Recap Last Week' } });
+  await api('/transactions', { body: { account_id: chk.id, date: day(0), amount: -2500, name: 'Zr Recap Today' } });
+  const r = (await api('/transactions/recap')).json;
+  assert.equal(r.offset, 0);
+  assert.equal(r.week.length, 7);
+  assert.ok(r.spent >= 2500 && r.count >= 1);
+  assert.ok(r.prev_total >= 4000 || r.prev_spent >= 0);
+  assert.ok(r.start <= r.through && r.through <= r.end);
+  assert.ok(r.week.every((d: any) => d.future === (d.date > r.through)));
+  assert.equal(r.week.filter((d: any) => !d.future && d.spent === 0).length, r.free_days);
+  assert.ok(r.top.length >= 1 && r.top.length <= 3);
+  const prev = (await api('/transactions/recap?offset=-1')).json;
+  assert.equal(prev.offset, -1);
+  assert.equal(prev.through, prev.end, 'a finished week counts all seven days');
+  assert.equal(prev.projected, null);
+  assert.equal(prev.week.reduce((n: number, d: any) => n + d.spent, 0), prev.spent);
+  assert.equal((await api('/transactions/recap?offset=-99')).json.offset, -12, 'clamped');
+});

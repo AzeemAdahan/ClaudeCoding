@@ -1,6 +1,7 @@
 import { downloadApi } from '../lib/files';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ViewSwitch } from '../components/ViewSwitch';
+import { SwipeRow, useTxSwipe } from '../components/SwipeRow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
@@ -36,6 +37,7 @@ export function Transactions() {
   const [pickBulk, setPickBulk] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data: cats } = useCategories();
+  const swipe = useTxSwipe();
 
   useEffect(() => { if (sp.get('new')) { openQuickAdd(); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
   useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); const ac = sp.get('account'); if (ac) setAccount(Number(ac)); }, [sp]);
@@ -129,7 +131,8 @@ export function Transactions() {
                   </div>
                 )}
                 {g.items.map((t) => (
-                  <div key={t.id} onClick={() => setOpen(t)} className={cx('flex items-center gap-3 px-4 py-2.5 border-b border-line last:border-0 cursor-pointer hover:bg-surface-2/60 transition-colors', selected.has(t.id) && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
+                  <SwipeRow key={t.id} className="border-b border-line last:border-0" {...swipe.props(t)}>
+                  <div onClick={() => setOpen(t)} className={cx('flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-2/60 transition-colors', selected.has(t.id) && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
                     <span onClick={(e) => e.stopPropagation()} className="hidden sm:block"><Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} /></span>
                     <Avatar name={t.merchant} color={t.category_color} size={36} />
                     <div className="min-w-0 flex-1">
@@ -140,6 +143,7 @@ export function Transactions() {
                     <span className={cx('num text-sm font-medium w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
                     {review && t.needs_review ? <button onClick={(e) => { e.stopPropagation(); confirmOne.mutate(t.id); }} className="press size-9 -mr-1 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0" aria-label={`Confirm ${t.merchant}`}><Check size={16} /></button> : null}
                   </div>
+                  </SwipeRow>
                 ))}
               </section>
             ))}
@@ -166,6 +170,7 @@ export function Transactions() {
       <CategoryPicker open={pickBulk} onClose={() => setPickBulk(false)} title={`Categorize ${selected.size} transactions`} allowNone onPick={(c) => bulk.mutate({ action: 'category', category_id: c?.id ?? null })} />
       <ConfirmModal open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => bulk.mutate({ action: 'delete' })} loading={bulk.isPending} danger confirmLabel="Delete" title={`Delete ${selected.size} transactions?`} body="This can't be undone. To keep a transaction but remove it from reports, use Hide instead." />
       <TxDrawer tx={open} onClose={() => setOpen(null)} />
+      {swipe.modals}
       <TxForm open={adding} onClose={() => setAdding(false)} />
     </div>
   );

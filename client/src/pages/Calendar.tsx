@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { CalendarSearch, ChevronLeft, ChevronRight, Paperclip, Plus, Sparkles } from 'lucide-react';
+import { CalendarSearch, ChevronLeft, ChevronRight, NotebookPen, Paperclip, Pencil, Plus, Sparkles } from 'lucide-react';
 import { api, qs } from '../lib/api';
-import { useApi } from '../lib/hooks';
+import { useAction, useApi } from '../lib/hooks';
 import { addDaysISO, fmtDate, money, pct, relDay, todayISO } from '../lib/format';
 import { Icon } from '../lib/icons';
 import { useCountUp, useGrow, useSwipe } from '../lib/motion';
 import { openQuickAdd, useShowIncome } from '../lib/store';
 import type { CalendarMonth, Tx } from '../lib/types';
-import { Button, Card, Field, Input, Modal, Skeleton, cx } from '../components/ui';
+import { Button, Card, Field, Input, Modal, Skeleton, Textarea, cx } from '../components/ui';
+import { SwipeRow, useTxSwipe } from '../components/SwipeRow';
 import { ViewSwitch } from '../components/ViewSwitch';
 import { TxDrawer } from './Transactions';
 
@@ -31,6 +32,7 @@ export function Calendar() {
   const [open, setOpen] = useState<Tx | null>(null);
   const [cat, setCat] = useState<number | null>(null);
   const month = sel.slice(0, 7);
+  const swipeTx = useTxSwipe();
 
   const go = (d: string, to?: 1 | -1) => { setDir(to ?? (d > sel ? 1 : -1)); setSel(d); setSp({ d }, { replace: true }); };
   const goMonth = (m: string) => go(m === now.slice(0, 7) ? now : `${m}-${pad(Math.min(Number(sel.slice(8)), daysIn(m)))}`, m > month ? 1 : -1);
@@ -51,6 +53,7 @@ export function Calendar() {
 
   const byDate = useMemo(() => new Map((m?.days ?? []).map((d) => [d.date, d])), [m]);
   const billsByDate = useMemo(() => { const b = new Map<string, CalendarMonth['bills']>(); for (const x of m?.bills ?? []) b.set(x.date, [...(b.get(x.date) ?? []), x]); return b; }, [m]);
+  const notes = useMemo(() => new Map((m?.notes ?? []).map((n) => [n.date, n.note])), [m]);
   const maxDay = Math.max(1, ...(m?.days ?? []).map((d) => d.spent));
   const lead = (new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).getDay() + 6) % 7;
   const n = daysIn(month);
@@ -98,13 +101,14 @@ export function Calendar() {
           {Array.from({ length: lead }).map((_, i) => <span key={`b${i}`} />)}
           {Array.from({ length: n }, (_, i) => {
             const date = `${month}-${pad(i + 1)}`;
-            const d = byDate.get(date), bill = billsByDate.get(date);
+            const d = byDate.get(date), bill = billsByDate.get(date), hasNote = notes.has(date);
             const isSel = date === sel, isToday = date === now;
             const ratio = d ? Math.sqrt(d.spent / maxDay) : 0;
             return (
               <button key={date} onClick={() => go(date)} aria-label={`${fmtDate(date, { weekday: true })}${d ? `, spent ${money(d.spent)}` : ''}`} aria-pressed={isSel}
                 className={cx('press relative h-[56px] rounded-2xl flex flex-col items-center justify-center transition-colors', isSel ? 'bg-pill text-on-pill shadow-md' : isToday && 'ring-2 ring-brand/60')}
                 style={!isSel && d && d.spent > 0 ? { background: `color-mix(in srgb, var(--brand) ${10 + ratio * 38}%, transparent)` } : undefined}>
+                {hasNote && <i className={cx('absolute top-1.5 right-2 size-1.5 rounded-full', isSel ? 'bg-current' : 'bg-warn')} aria-label="Has a note" />}
                 <span className={cx('text-[15px] font-semibold leading-none', !isSel && isToday && 'text-brand')}>{i + 1}</span>
                 <span className={cx('text-[9.5px] num leading-none mt-1.5 h-2.5 inline-flex items-center', isSel ? 'opacity-80' : 'text-muted')}>
                   {d && d.spent > 0 ? compact(d.spent) : bill ? <i className={cx('size-1.5 rounded-full border', isSel ? 'border-current' : 'border-subtle')} /> : ''}
@@ -139,6 +143,8 @@ export function Calendar() {
             {m && m.avg_day > 0 && dayData && dayData.spent > 0 && <DayVsAverage day={dayData.spent} avg={m.avg_day} />}
           </div>
 
+          <DayNote key={sel} date={sel} note={notes.get(sel) ?? ''} />
+
           <div className="border-t border-line">
             {dayBills.map((b, i) => (
               <div key={`b${i}`} className="flex items-center gap-3.5 px-5 py-3 border-b border-line last:border-b-0">
@@ -148,7 +154,8 @@ export function Calendar() {
               </div>
             ))}
             {!dayItems && day.isLoading ? <div className="p-5 space-y-3"><Skeleton className="h-11" /><Skeleton className="h-11" /></div> : (dayItems ?? []).map((t) => (
-              <button key={t.id} onClick={() => setOpen(t)} className="press w-full flex items-center gap-3.5 px-5 py-3 text-left border-b border-line last:border-b-0">
+              <SwipeRow key={t.id} className="border-b border-line last:border-b-0" {...swipeTx.props(t)}>
+              <button onClick={() => setOpen(t)} className="press w-full flex items-center gap-3.5 px-5 py-3 text-left">
                 <span className="size-10 rounded-full grid place-items-center text-white shrink-0" style={{ background: t.category_color ?? 'var(--subtle)' }}><Icon name={t.category_icon ?? 'circle-help'} size={17} /></span>
                 <div className="min-w-0 flex-1">
                   <p className="font-medium text-[15px] truncate">{t.merchant}{t.needs_review ? <i className="ml-2 inline-block size-1.5 rounded-full bg-warn align-middle" aria-label="Needs review" /> : null}</p>
@@ -156,6 +163,7 @@ export function Calendar() {
                 </div>
                 <span className={cx('num font-semibold', t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
               </button>
+              </SwipeRow>
             ))}
             {dayItems && dayItems.length === 0 && dayBills.length === 0 && (
               <div className="px-5 py-9 text-center">
@@ -184,12 +192,52 @@ export function Calendar() {
           {m.biggest && <button onClick={() => go(m.biggest!.date)} className="press text-left rounded-[22px] bg-surface border border-line shadow-card p-4"><p className="text-[12px] text-muted font-medium">Biggest purchase</p><p className="text-lg font-semibold num mt-1">{money(m.biggest.amount, { whole: true })}</p><p className="text-[12px] text-subtle truncate">{m.biggest.merchant}</p></button>}
         </div>
       )}
+      {m && m.notes.length > 0 && (
+        <Card pad={false}>
+          <div className="px-5 pt-5 pb-2 flex items-center gap-2"><NotebookPen size={17} className="text-warn" /><h2 className="text-[17px] font-semibold">Notes this month</h2></div>
+          <div className="divide-y divide-line">
+            {m.notes.map((x) => (
+              <button key={x.date} onClick={() => go(x.date)} className="press w-full text-left flex gap-3.5 px-5 py-3">
+                <span className="w-12 shrink-0 text-[13px] font-semibold text-muted num pt-px">{fmtDate(x.date)}</span>
+                <span className="text-[14.5px] leading-snug">{x.note}</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
       {isFetching && !m && <Skeleton className="h-40" />}
 
       <TxDrawer tx={open} onClose={() => setOpen(null)} />
+      {swipeTx.modals}
       <Jump open={jump} onClose={() => setJump(false)} month={month} sel={sel} onMonth={(x) => { goMonth(x); setJump(false); }} onDate={(d) => { go(d); setJump(false); }} />
     </div>
   );
+}
+
+/* ------------------------------------------------------------------ a note for the day */
+const NOTE_IDEAS = ['Birthday', 'Date night', 'Payday', 'Trip', 'Big grocery run', 'One-off'];
+function DayNote({ date, note }: { date: string; note: string }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(note);
+  useEffect(() => { setText(note); }, [note]);
+  const save = useAction(() => api.put(`/day-notes/${date}`, { note: text }), { success: text.trim() ? 'Note saved' : 'Note removed', onSuccess: () => setEditing(false) });
+  if (editing) {
+    return (
+      <div className="px-5 pb-4 anim-fade">
+        <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={500} autoFocus placeholder="What was this day about?" aria-label="Note for this day" />
+        <div className="flex flex-wrap gap-1.5 mt-2">{NOTE_IDEAS.map((i) => <button key={i} type="button" onClick={() => setText((t) => (t.trim() ? `${t.trim()}, ${i.toLowerCase()}` : i))} className="press h-7 rounded-full px-3 text-[12px] font-medium bg-surface-2 text-muted">{i}</button>)}</div>
+        <div className="flex gap-2 mt-3"><Button variant="primary" size="sm" loading={save.isPending} onClick={() => save.mutate()}>Save note</Button><Button size="sm" onClick={() => { setText(note); setEditing(false); }}>Cancel</Button>{note && <Button size="sm" variant="ghost" className="ml-auto text-neg" onClick={() => { setText(''); setTimeout(() => save.mutate(), 0); }}>Remove</Button>}</div>
+      </div>
+    );
+  }
+  if (note) {
+    return (
+      <button onClick={() => setEditing(true)} className="press mx-5 mb-4 w-[calc(100%-2.5rem)] text-left rounded-2xl bg-warn-soft px-4 py-3 flex items-start gap-3">
+        <NotebookPen size={16} className="text-warn mt-0.5 shrink-0" /><span className="flex-1 text-[14.5px] leading-snug">{note}</span><Pencil size={13} className="text-subtle mt-1 shrink-0" />
+      </button>
+    );
+  }
+  return <button onClick={() => setEditing(true)} className="press mx-5 mb-4 h-9 rounded-full px-3.5 text-[13px] font-medium text-muted bg-surface-2 inline-flex items-center gap-1.5"><NotebookPen size={14} />Add a note</button>;
 }
 
 /* ------------------------------------------------------------------ small pieces */

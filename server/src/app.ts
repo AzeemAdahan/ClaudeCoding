@@ -26,6 +26,7 @@ import { onboardingRouter } from './routes/onboarding.js';
 import { captureRouter } from './routes/capture.js';
 import { tripsRouter } from './routes/trips.js';
 import { receiptsRouter } from './routes/receipts.js';
+import { dayNotesRouter } from './routes/daynotes.js';
 
 export function createApp(db: DB, config: Config, plaid: PlaidClient = createPlaidClient(config.plaid)) {
   const ctx: Ctx = { db, config, plaid };
@@ -74,6 +75,7 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
   authed.use('/ious', iousRouter(ctx));
   authed.use('/trips', tripsRouter(ctx));
   authed.use('/receipts', receiptsRouter(ctx));
+  authed.use('/day-notes', dayNotesRouter(ctx));
   authed.use('/setup', onboardingRouter(ctx));
   api.use(authed);
   api.use((_req, _res, next) => next(new HttpError(404, 'Not found')));

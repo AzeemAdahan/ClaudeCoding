@@ -80,6 +80,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
       trip_shares: all(db, 'select s.expense_id, s.person_id, s.amount from trip_shares s join trip_expenses e on e.id=s.expense_id join trips t on t.id=e.trip_id where t.user_id=?', userId),
       trip_payments: all(db, 'select p.trip_id, p.from_person, p.to_person, p.amount, p.date, p.note from trip_payments p join trips t on t.id=p.trip_id where t.user_id=?', userId),
       receipts: all(db, 'select tx_id, mime, thumb, data from receipts where user_id=?', userId),
+      day_notes: all(db, 'select date, note from day_notes where user_id=? order by date', userId),
       dashboards: all<any>(db, 'select * from dashboards where user_id=? order by sort, id', userId).map((d) => ({
         ...d, widgets: all<any>(db, 'select type, title, span, config, sort from widgets where dashboard_id=? order by sort, id', d.id).map((w) => ({ ...w, config: JSON.parse(w.config || '{}') })),
       })),
@@ -102,7 +103,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
     const t = (v: unknown, dflt = '') => (typeof v === 'string' ? v : dflt);
     const counts = { accounts: 0, transactions: 0 };
     tx(db, () => {
-      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips']) run(db, `delete from ${tbl} where user_id=?`, userId);
+      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips', 'day_notes']) run(db, `delete from ${tbl} where user_id=?`, userId);
       run(db, 'delete from accounts where user_id=? and item_id is null', userId);
       const trip = new Map<number, number>();
       for (const x of arr('trips')) trip.set(x.id, run(db, 'insert into trips (user_id, name, destination, start_date, end_date, budget, travelers, icon, color, notes) values (?,?,?,?,?,?,?,?,?,?)', userId, t(x.name, 'Trip'), t(x.destination), t(x.start_date), t(x.end_date), n(x.budget), Math.max(1, n(x.travelers, 1)), t(x.icon, 'plane'), t(x.color, '#2a6fdb'), t(x.notes)).id);
@@ -133,6 +134,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
       }
       for (const sh of arr('trip_shares')) if (expense.has(sh.expense_id) && person.has(sh.person_id)) run(db, 'insert or replace into trip_shares (expense_id, person_id, amount) values (?,?,?)', expense.get(sh.expense_id), person.get(sh.person_id), n(sh.amount));
       for (const p of arr('trip_payments')) if (trip.has(p.trip_id) && person.has(p.from_person) && person.has(p.to_person)) run(db, 'insert into trip_payments (trip_id, from_person, to_person, amount, date, note) values (?,?,?,?,?,?)', trip.get(p.trip_id), person.get(p.from_person), person.get(p.to_person), n(p.amount), t(p.date), t(p.note));
+      for (const dn of arr('day_notes')) if (/^\d{4}-\d{2}-\d{2}$/.test(t(dn.date)) && t(dn.note).trim()) run(db, 'insert or replace into day_notes (user_id, date, note) values (?,?,?)', userId, dn.date, t(dn.note).slice(0, 500));
       for (const rc of arr('receipts')) if (txMap.has(rc.tx_id) && typeof rc.data === 'string') run(db, 'insert into receipts (user_id, tx_id, mime, thumb, data) values (?,?,?,?,?)', userId, txMap.get(rc.tx_id), t(rc.mime, 'image/jpeg'), t(rc.thumb), rc.data);
       for (const x of arr('rules')) run(db, 'insert into rules (user_id, field, op, pattern, category_id, rename_to, sort) values (?,?,?,?,?,?,?)', userId, x.field === 'name' ? 'name' : 'merchant', ['contains', 'equals', 'starts'].includes(x.op) ? x.op : 'contains', t(x.pattern), cat.get(x.category_id) ?? null, x.rename_to ?? null, n(x.sort));
       for (const x of arr('budgets')) if (cat.has(x.category_id)) run(db, 'insert or replace into budgets (user_id, category_id, amount, rollover) values (?,?,?,?)', userId, cat.get(x.category_id), n(x.amount), n(x.rollover));
@@ -157,7 +159,7 @@ export function settingsRouter({ db, plaid, config }: Ctx) {
     const userId = uid(req);
     parse(z.object({ confirm: z.literal('RESET') }), req.body);
     tx(db, () => {
-      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips']) run(db, `delete from ${tbl} where user_id=?`, userId);
+      for (const tbl of ['transactions', 'rules', 'budgets', 'recurring', 'goals', 'dashboards', 'categories', 'plan_items', 'ious', 'trips', 'day_notes']) run(db, `delete from ${tbl} where user_id=?`, userId);
       run(db, 'delete from accounts where user_id=? and item_id is null', userId);
       run(db, 'update plaid_items set cursor=null where user_id=?', userId);
       seedCategories(db, userId);

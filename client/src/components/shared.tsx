@@ -4,7 +4,7 @@ import { Search } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useCategories } from '../lib/hooks';
 import type { Category, Kind } from '../lib/types';
-import { Icon } from '../lib/icons';
+import { EMOJI_SETS, ICONS, ICON_CHOICES, ICON_GROUPS, Icon, isEmoji } from '../lib/icons';
 import { Button, Field, Input, Modal, Segmented, Select, cx } from './ui';
 
 export function useDebounced<T>(value: T, ms = 250): T {
@@ -115,6 +115,49 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
           {value === t.value && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-brand" />}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Pick a drawn icon from grouped sets, or any emoji. Search finds icons by name. */
+export function IconPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [tab, setTab] = useState<'icons' | 'emoji'>(isEmoji(value) ? 'emoji' : 'icons');
+  const [q, setQ] = useState('');
+  const [typed, setTyped] = useState('');
+  const groups = useMemo(() => {
+    const listed = new Set(ICON_GROUPS.flatMap((g) => g.names));
+    const rest = ICON_CHOICES.filter((n) => !listed.has(n));
+    const all = [...ICON_GROUPS.map((g) => ({ label: g.label, names: g.names.filter((n) => n in ICONS) })), { label: 'More', names: rest }];
+    const needle = q.trim().toLowerCase();
+    return all.map((g) => ({ ...g, names: needle ? g.names.filter((n) => n.includes(needle) || g.label.toLowerCase().includes(needle)) : g.names })).filter((g) => g.names.length);
+  }, [q]);
+  const first = (s: string) => { const seg = (Intl as any).Segmenter ? [...new (Intl as any).Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((x: any) => x.segment) : [...s]; return seg[0] ?? ''; };
+  const btn = (on: boolean) => cx('size-10 rounded-xl grid place-items-center border transition-colors shrink-0', on ? 'border-brand bg-brand-soft text-brand' : 'border-line text-muted hover:bg-surface-2');
+  return (
+    <div>
+      <Segmented size="sm" value={tab} onChange={setTab} options={[{ value: 'icons', label: 'Icons' }, { value: 'emoji', label: 'Emoji' }]} />
+      {tab === 'icons' ? (
+        <>
+          <div className="relative mt-3"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search icons, like pizza or car" className="pl-9 h-9 text-[13px]" aria-label="Search icons" /></div>
+          <div className="mt-2 max-h-56 overflow-y-auto pr-1 space-y-3">
+            {groups.map((g) => (
+              <div key={g.label}>
+                <p className="text-[11px] uppercase tracking-wide font-semibold text-subtle mb-1.5">{g.label}</p>
+                <div className="flex flex-wrap gap-1.5">{g.names.map((n) => <button key={n} type="button" onClick={() => onChange(n)} aria-label={n} title={n} className={btn(value === n)}><Icon name={n} size={18} /></button>)}</div>
+              </div>
+            ))}
+            {!groups.length && <p className="text-sm text-muted py-4 text-center">No icon with that name. Try an emoji.</p>}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex gap-2 mt-3">
+            <Input value={typed} onChange={(e) => { const g = first(e.target.value.trim()); setTyped(g); if (g) onChange(`e:${g}`); }} placeholder="Type or paste any emoji" className="h-9 text-[15px]" aria-label="Any emoji" />
+            <span className="size-9 rounded-xl bg-surface-2 grid place-items-center shrink-0 text-xl">{isEmoji(value) ? value.slice(2) : '·'}</span>
+          </div>
+          <div className="mt-2 max-h-56 overflow-y-auto flex flex-wrap gap-1.5">{EMOJI_SETS.map((e) => <button key={e} type="button" onClick={() => { onChange(`e:${e}`); setTyped(''); }} aria-label={e} className={cx(btn(value === `e:${e}`), 'text-xl')}>{e}</button>)}</div>
+        </>
+      )}
     </div>
   );
 }

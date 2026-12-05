@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
-import { HttpError, addDays, addMonths, id, monthEnd, monthStart, parse, parseDate, today } from '../util.js';
+import { HttpError, addDays, addMonths, diffDays, id, monthEnd, monthStart, parse, parseDate, today } from '../util.js';
 import { KIND, TX_FROM, TX_OK } from '../sql.js';
 import { advance } from '../recurring.js';
 import { guessTripCat } from '../trips.js';
@@ -124,6 +124,36 @@ export function transactionsRouter({ db }: Ctx) {
       month, from, to, today: now, spent, income, count: days.reduce((n, d) => n + d.count, 0), prev_spent: prev.spent,
       avg_day: elapsed ? Math.round(spent / elapsed) : 0, days_elapsed: elapsed, biggest_day: top && top.spent > 0 ? { date: top.date, spent: top.spent } : null, biggest, days, categories, weekdays,
       bills: bills.filter((b) => (incomeOn ? true : b.kind !== 'income')),
+      notes: all(db, 'select date, note from day_notes where user_id=? and date between ? and ? order by date', userId, from, to),
+    });
+  });
+
+  /** A week in plain numbers. offset 0 is this week so far, -1 is the last full week. */
+  r.get('/recap', (req, res) => {
+    const userId = uid(req);
+    const now = today();
+    const offset = Math.max(-12, Math.min(0, Math.trunc(Number(req.query.offset) || 0)));
+    const dow = (iso: string) => (parseDate(iso).getDay() + 6) % 7;
+    const start = addDays(addDays(now, -dow(now)), offset * 7), end = addDays(start, 6);
+    const through = now < end ? now : end;
+    const elapsed = Math.max(1, diffDays(through, start) + 1);
+    const prevStart = addDays(start, -7), prevEnd = addDays(start, -1), prevThrough = addDays(prevStart, elapsed - 1);
+    const spendIn = (a: string, b: string) => get<any>(db, `select coalesce(sum(-t.amount),0) v, count(*) n from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ?`, userId, a, b);
+    const cur = spendIn(start, through);
+    const days = all<any>(db, `select t.date, sum(-t.amount) spent from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? group by t.date`, userId, start, end);
+    const byDay = new Map(days.map((d) => [d.date, d.spent as number]));
+    const week = Array.from({ length: 7 }, (_, i) => { const date = addDays(start, i); return { date, spent: date > through ? 0 : byDay.get(date) ?? 0, future: date > through }; });
+    const catQ = `select coalesce(c.name,'Uncategorized') name, coalesce(c.color,'#8b95a7') color, coalesce(c.icon,'circle-help') icon, sum(-t.amount) amount from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? group by c.id`;
+    const prevCats = new Map(all<any>(db, catQ, userId, prevStart, prevThrough).map((c) => [c.name, c.amount as number]));
+    const top = all<any>(db, `${catQ} order by amount desc limit 3`, userId, start, through).filter((c) => c.amount > 0).map((c) => ({ ...c, prev: prevCats.get(c.name) ?? 0 }));
+    const biggest = get<any>(db, `select t.merchant, -t.amount amount, t.date from ${TX_FROM} where ${TX_OK} and ${KIND}='expense' and t.date between ? and ? order by t.amount asc limit 1`, userId, start, through);
+    const busiest = week.filter((d) => !d.future).reduce<{ date: string; spent: number } | null>((a, b) => (!a || b.spent > a.spent ? b : a), null);
+    res.json({
+      offset, start, end, through, elapsed, spent: cur.v, count: cur.n,
+      prev_spent: spendIn(prevStart, prevThrough).v, prev_total: spendIn(prevStart, prevEnd).v,
+      projected: offset === 0 && elapsed < 7 && cur.v > 0 ? Math.round((cur.v / elapsed) * 7) : null,
+      free_days: week.filter((d) => !d.future && d.spent === 0).length,
+      week, top, biggest: biggest ?? null, busiest: busiest && busiest.spent > 0 ? busiest : null,
     });
   });
 

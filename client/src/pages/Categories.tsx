@@ -4,8 +4,8 @@ import { api } from '../lib/api';
 import { useAction, useCategories, useRules } from '../lib/hooks';
 import { toast, useShowIncome } from '../lib/store';
 import type { Category, Kind, Rule } from '../lib/types';
-import { Icon, ICON_CHOICES } from '../lib/icons';
-import { CategorySelect, Tabs } from '../components/shared';
+import { Icon } from '../lib/icons';
+import { CategorySelect, IconPicker, Tabs } from '../components/shared';
 import { Badge, Button, Card, CategoryPill, ColorPicker, EmptyState, Field, IconButton, Input, Modal, PageHeader, Segmented, Select, Skeleton, cx } from '../components/ui';
 
 const KINDS: { k: Kind; label: string; sub: string }[] = [
@@ -105,8 +105,7 @@ function CategoryModal({ target, onClose }: { target: Category | 'new' | null; o
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Coffee" maxLength={40} autoFocus /></Field>
         <div><span className="block text-[13px] font-medium mb-1.5">Type</span><Segmented value={kind} onChange={setKind} options={[{ value: 'expense', label: 'Spending' }, ...(showIncome || kind === 'income' ? [{ value: 'income' as const, label: 'Income' }] : []), { value: 'transfer', label: 'Transfer' }]} /></div>
         <Field label="Color"><ColorPicker value={color} onChange={setColor} /></Field>
-        <Field label="Icon"><div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">{ICON_CHOICES.map((i) => (
-          <button key={i} type="button" onClick={() => setIcon(i)} aria-label={i} className={cx('size-9 rounded-lg grid place-items-center border transition-colors', icon === i ? 'border-brand bg-brand-soft text-brand' : 'border-line text-muted hover:bg-surface-2')}><Icon name={i} size={17} /></button>))}</div></Field>
+        <Field label="Icon"><IconPicker value={icon} onChange={setIcon} /></Field>
       </div>
     </Modal>
   );
