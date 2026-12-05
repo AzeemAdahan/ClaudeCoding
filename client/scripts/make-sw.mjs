@@ -19,8 +19,18 @@ const version = hash.digest('hex').slice(0, 12);
 
 writeFileSync(join(dist, 'sw.js'), `const CACHE = 'ledger-${version}';
 const FILES = ${JSON.stringify(['./', ...files])};
+// Fetch every file straight from the network, never from the browser's own HTTP cache. GitHub Pages
+// lets browsers keep files for 10 minutes, and an old index page paired with new scripts is a blank screen.
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })));
+    // Refuse to go live unless the saved index page only points at files saved alongside it.
+    const html = await (await c.match('./')).text();
+    const missing = (html.match(/assets\\/[^"'\\s]+\\.(?:js|css)/g) || []).filter((a) => !FILES.includes(a));
+    if (missing.length) { await caches.delete(CACHE); throw new Error('stale index: ' + missing[0]); }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ledger-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
