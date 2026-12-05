@@ -22,10 +22,15 @@ export function keepUpdated(swUrl: string) {
     location.reload();
   };
 
+  let waiter: ReturnType<typeof setInterval> | null = null;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) { hadController = true; return; } // first install, nothing old to replace
     pending = true;
     if (document.visibilityState === 'hidden') apply();
+    // iOS can freeze the app before a reload on the way out finishes, so also swap in as soon as
+    // nothing is open and no field is being typed in. Until then, keep checking.
+    if (!waiter) waiter = setInterval(() => { if (!pending) { clearInterval(waiter!); waiter = null; } else apply(); }, 2000);
+    apply();
   });
 
   navigator.serviceWorker.register(swUrl).then((reg) => {

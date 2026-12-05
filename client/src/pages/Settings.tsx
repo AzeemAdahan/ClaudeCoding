@@ -106,6 +106,8 @@ export function SettingsPage() {
           </Card>
         )}
 
+        <p className="text-center text-xs text-subtle">Finance Pro · version {__BUILD__}</p>
+
         <Card className="anim-up border-neg/30">
           <SectionTitle title="Danger zone" />
           <div className="space-y-3">
