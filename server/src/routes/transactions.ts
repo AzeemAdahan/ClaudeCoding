@@ -11,7 +11,7 @@ import { captureMany, captureTransaction } from './capture.js';
 import { cleanMerchant } from '../categories.js';
 import { makeCategorizer } from '../recognize.js';
 import { forgetExpenseFor, rescaleExpense } from '../split.js';
-import { dropReceipts } from './receipts.js';
+import { trashTransactions, restoreTransactions } from '../trash.js';
 import type { Ctx } from '../sync.js';
 
 const FROM = `transactions t join accounts a on a.id = t.account_id left join categories c on c.id = t.category_id`;
@@ -247,7 +247,7 @@ export function transactionsRouter({ db }: Ctx) {
       category_id: z.number().int().nullable().optional(),
     }), req.body);
     const ph = b.ids.map(() => '?').join(',');
-    let n = 0, also = 0;
+    let n = 0, also = 0, undo: string | null = null;
     tx(db, () => {
       if (b.action === 'confirm') n = run(db, `update transactions set needs_review=0, category_locked=case when category_id is not null then 1 else category_locked end, cat_source=case when category_id is not null then 'you' else cat_source end where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
       else if (b.action === 'category') {
@@ -258,10 +258,18 @@ export function transactionsRouter({ db }: Ctx) {
           }
         }
       }
-      else if (b.action === 'delete') { forgetExpenseFor(db, b.ids); dropReceipts(db, b.ids); n = run(db, `delete from transactions where user_id=? and id in (${ph})`, userId, ...b.ids).changes; }
+      else if (b.action === 'delete') { const t = trashTransactions(db, userId, b.ids); n = t.removed; undo = t.token; }
       else n = run(db, `update transactions set excluded=? where user_id=? and id in (${ph})`, b.action === 'exclude' ? 1 : 0, userId, ...b.ids).changes;
     });
-    res.json({ changed: n, also_updated: also });
+    res.json({ changed: n, also_updated: also, undo });
+  });
+
+  /** Bring back what the last delete removed (kept for ten minutes). */
+  r.post('/undo-delete', (req, res) => {
+    const b = parse(z.object({ token: z.string().min(8).max(64) }), req.body);
+    const n = tx(db, () => restoreTransactions(db, uid(req), b.token));
+    if (!n) throw new HttpError(410, 'Too late to undo that');
+    res.json({ restored: n });
   });
 
   r.patch('/:id', (req, res) => {
@@ -314,14 +322,9 @@ export function transactionsRouter({ db }: Ctx) {
 
   r.delete('/:id', (req, res) => {
     const userId = uid(req), tid = id(req.params.id);
-    const t = get<any>(db, 'select t.*, a.item_id from transactions t join accounts a on a.id=t.account_id where t.id=? and t.user_id=?', tid, userId);
-    if (!t) throw new HttpError(404, 'Transaction not found');
-    tx(db, () => {
-      forgetExpenseFor(db, [tid]); dropReceipts(db, [tid]);
-      run(db, 'delete from transactions where id=?', tid);
-      if (t.is_manual && t.item_id == null) run(db, 'update accounts set balance = balance - ? where id=?', t.amount, t.account_id);
-    });
-    res.json({ ok: true });
+    if (!get(db, 'select 1 x from transactions where id=? and user_id=?', tid, userId)) throw new HttpError(404, 'Transaction not found');
+    const { token } = tx(db, () => trashTransactions(db, userId, [tid]));
+    res.json({ ok: true, undo: token });
   });
 
   /** What would Finance Pro pick for this merchant? Used while typing a new expense. */

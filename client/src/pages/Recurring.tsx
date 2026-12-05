@@ -17,7 +17,9 @@ function weekLabel(date: string): string {
   if (diff === 0) return 'Today';
   if (diff <= 6) return 'This week';
   if (diff <= 13) return 'Next week';
-  return parseISO(date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const d = parseISO(date), now = new Date();
+  if (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return 'Later this month';
+  return d.toLocaleDateString('en-US', d.getFullYear() === now.getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' });
 }
 
 export function Recurring() {
@@ -96,10 +98,10 @@ export function Recurring() {
             {[
               { l: 'Subscriptions', v: data.totals.subscriptions, s: `${subs.length} active · ${money(data.totals.subscriptions * 12, { whole: true })}/yr` },
               { l: 'Bills', v: data.totals.bills, s: `${bills.length} active · ${money(data.totals.bills * 12, { whole: true })}/yr` },
-              { l: 'Total fixed costs', v: data.totals.bills + data.totals.subscriptions, s: 'per month' },
+              { l: 'Total fixed costs', v: data.totals.bills + data.totals.subscriptions, s: `${money((data.totals.bills + data.totals.subscriptions) * 12, { whole: true })} a year` },
               ...(showIncome ? [{ l: 'Recurring income', v: data.totals.income, s: 'per month', pos: true }] : []),
             ].map((x, i) => (
-              <Card key={x.l} className="anim-up" style={{ animationDelay: `${i * 40}ms` }}>
+              <Card key={x.l} className={cx('anim-up', !showIncome && i === 2 && 'col-span-2 lg:col-span-1')} style={{ animationDelay: `${i * 40}ms` }}>
                 <p className="text-[13px] text-muted font-medium">{x.l}</p>
                 <p className={cx('text-2xl font-semibold tracking-tight num mt-1.5', x.pos && 'text-pos')}>{money(x.v, { whole: true })}<span className="text-sm text-muted font-normal">/mo</span></p>
                 <p className="text-xs text-subtle mt-1">{x.s}</p>
@@ -130,9 +132,9 @@ export function Recurring() {
                           <div className={cx('w-12 shrink-0 rounded-xl py-1.5 text-center leading-tight', u.overdue ? 'bg-neg-soft text-neg' : 'bg-surface-2')}>
                             <p className="text-[10px] uppercase font-semibold tracking-wide opacity-70">{fmtDate(u.date).split(' ')[0]}</p><p className="text-base font-semibold num">{fmtDate(u.date).split(' ')[1]}</p>
                           </div>
-                          <div className="min-w-0 flex-1"><p className="font-medium text-sm truncate">{u.name}</p><p className={cx('text-xs', u.overdue ? 'text-neg' : 'text-muted')}>{dueIn(u.date)} · {FREQ_LABEL[u.frequency]}</p></div>
-                          <span className={cx('num text-sm font-semibold', u.amount > 0 && 'text-pos')}>{money(u.amount, { sign: true })}</span>
-                          {full && u.date === full.next_due && u.kind !== 'income' && <Button size="sm" onClick={() => paid.mutate(u.recurring_id)}>Paid</Button>}
+                          <div className="min-w-0 flex-1"><p className="font-medium text-[15px] sm:text-sm truncate">{u.name}</p><p className={cx('text-xs truncate', u.overdue ? 'text-neg' : 'text-muted')}>{dueIn(u.date)} · {FREQ_LABEL[u.frequency]}</p></div>
+                          <span className={cx('num text-sm font-semibold shrink-0', u.amount > 0 && 'text-pos')}>{money(u.amount, { sign: true })}</span>
+                          {full && u.date === full.next_due && u.kind !== 'income' && <button onClick={() => paid.mutate(u.recurring_id)} disabled={paid.isPending} aria-label={`Mark ${u.name} paid`} title="Mark paid" className="press size-9 -mr-1 rounded-full border border-line grid place-items-center text-muted hover:text-brand hover:border-brand shrink-0"><Check size={16} /></button>}
                         </div>
                       );
                     })}

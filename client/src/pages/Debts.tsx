@@ -39,15 +39,15 @@ export function Debts() {
     <div className="space-y-5">
       <PageHeader title="Debt payoff" sub="Pick a method, add an extra payment, and watch the date move." />
 
-      <div className="grid sm:grid-cols-3 gap-4">
-        <Card><p className="text-[13px] text-muted font-medium">Total owed</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.total, { whole: true })}</p><p className="text-xs text-subtle mt-1 num">Minimums {money(data.minimums, { whole: true })} a month</p></Card>
-        <Card><p className="text-[13px] text-muted font-medium">Debt free</p><p className="text-[26px] font-semibold tracking-tight mt-1">{data.plan.capped ? 'Not on this plan' : data.plan.payoff_date ? fmtDate(data.plan.payoff_date, { year: true }) : '—'}</p><p className="text-xs text-subtle mt-1">{data.plan.capped ? 'Payments do not cover interest. Add APR and minimums, or pay more.' : span(data.plan.months)}</p></Card>
-        <Card><p className="text-[13px] text-muted font-medium">Interest you will pay</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.plan.total_interest, { whole: true })}</p>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <Card className="col-span-2 sm:col-span-1"><p className="text-[13px] text-muted font-medium">Total owed</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.total, { whole: true })}</p><p className="text-xs text-subtle mt-1 num">Minimums {money(data.minimums, { whole: true })} a month</p></Card>
+        <Card><p className="text-[13px] text-muted font-medium">Debt free</p><p className="text-[21px] sm:text-[26px] font-semibold tracking-tight mt-1">{data.plan.capped ? 'Not on this plan' : data.plan.payoff_date ? fmtDate(data.plan.payoff_date, { year: true }) : '—'}</p><p className="text-xs text-subtle mt-1">{data.plan.capped ? 'Payments do not cover interest. Add APR and minimums, or pay more.' : span(data.plan.months)}</p></Card>
+        <Card><p className="text-[13px] text-muted font-medium">Interest you will pay</p><p className="text-[21px] sm:text-[26px] font-semibold tracking-tight num mt-1">{money(data.plan.total_interest, { whole: true })}</p>
           <p className="text-xs text-pos mt-1 num">{saved != null && saved > 100 ? `${money(saved, { whole: true })} less than minimums only` : 'Same as minimums only'}</p></Card>
       </div>
 
       <Card>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Method" hint={strategy === 'avalanche' ? 'Highest APR first. Pays the least interest.' : 'Smallest balance first. Quick wins keep you going.'}>
             <Segmented value={strategy} onChange={setStrategy} options={[{ value: 'avalanche', label: 'Avalanche' }, { value: 'snowball', label: 'Snowball' }]} />
           </Field>

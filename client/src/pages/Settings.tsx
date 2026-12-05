@@ -39,7 +39,7 @@ export function SettingsPage() {
       <div className="space-y-5">
         <Card className="anim-up">
           <SectionTitle title="Profile" />
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Display name"><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} /></Field>
             <Field label="Currency"><Select value={currency} onChange={(e) => setCur(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</Select></Field>
           </div>
@@ -174,8 +174,8 @@ function BackupReminder() {
     <div className="mt-4 rounded-2xl border border-line p-4">
       <div className="flex items-center gap-3">
         <span className="size-9 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0"><BellRing size={17} /></span>
-        <div className="flex-1 min-w-0"><p className="text-sm font-medium">Backup reminder</p><p className="text-xs text-muted">{days === null ? 'No backup yet.' : days === 0 ? 'Backed up today.' : `Last backup ${days} day${days === 1 ? '' : 's'} ago.`}</p></div>
-        <div className="w-40"><Select compact value={freq} onChange={(e) => setBackupFreq(e.target.value as BackupFreq)} aria-label="Reminder frequency">{(Object.keys(FREQ_LABELS) as BackupFreq[]).map((f) => <option key={f} value={f}>{FREQ_LABELS[f]}</option>)}</Select></div>
+        <div className="flex-1 min-w-0"><p className="text-sm font-medium whitespace-nowrap">Backup reminder</p><p className="text-xs text-muted">{days === null ? 'No backup yet.' : days === 0 ? 'Backed up today.' : `Last backup ${days} day${days === 1 ? '' : 's'} ago.`}</p></div>
+        <div className="w-32 shrink-0"><Select compact value={freq} onChange={(e) => setBackupFreq(e.target.value as BackupFreq)} aria-label="Reminder frequency">{(Object.keys(FREQ_LABELS) as BackupFreq[]).map((f) => <option key={f} value={f}>{FREQ_LABELS[f]}</option>)}</Select></div>
       </div>
       <p className="text-xs text-muted mt-3 leading-relaxed">Your data lives only on this phone, so a copy in iCloud Drive is your safety net. A web app cannot send alerts while it is closed, so you get a banner on the Plan page when a backup is due. Want iOS to remind you too? Add a repeating event to your calendar.</p>
       {freq !== 'off' && <Button size="sm" className="mt-3" icon={<CalendarDays size={14} />} onClick={ics}>Add repeating reminder to Calendar</Button>}

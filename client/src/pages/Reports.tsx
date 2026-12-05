@@ -21,7 +21,7 @@ export function Reports() {
     <div>
       <PageHeader title="Reports" sub={showIncome ? "See where your money comes from and where it goes." : "See where your money goes."} actions={<RangeSelect value={range} onChange={setRange} options={RANGES} />} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className={cx('grid gap-3 sm:gap-4 mb-6', showIncome ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1')}>
         {!s ? [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />) : [
           { l: 'Income', v: money(s.income, { whole: true }), now: s.income, prev: s.prev.income, good: 'up' as const },
           { l: 'Spending', v: money(s.spending, { whole: true }), now: s.spending, prev: s.prev.spending, good: 'down' as const },
@@ -30,8 +30,8 @@ export function Reports() {
         ].filter((x) => showIncome || ['Spending'].includes(x.l)).map((x, i) => (
           <Card key={x.l} className="anim-up" style={{ animationDelay: `${i * 40}ms` }}>
             <p className="text-[13px] text-muted font-medium">{x.l}</p>
-            <p className={cx('text-[26px] font-semibold tracking-tight num mt-1.5', x.l === 'Net cash flow' && (s.net >= 0 ? 'text-pos' : 'text-neg'))}>{x.v}</p>
-            <div className="mt-1 flex items-center gap-2"><Delta now={x.now} prev={x.prev} good={x.good} format={x.f ?? 'money'} /><span className="text-xs text-subtle">vs. previous period</span></div>
+            <p className={cx('text-[22px] sm:text-[26px] font-semibold tracking-tight num mt-1.5', x.l === 'Net cash flow' && (s.net >= 0 ? 'text-pos' : 'text-neg'))}>{x.v}</p>
+            <div className="mt-1 flex items-center gap-2"><Delta now={x.now} prev={x.prev} good={x.good} format={x.f ?? 'money'} /><span className="text-xs text-subtle">vs. before</span></div>
           </Card>
         ))}
       </div>
@@ -61,7 +61,7 @@ export function Reports() {
           )}
         </Card>
 
-        <div className="grid lg:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card><SectionTitle title="Top merchants" /><TopMerchantsWidget config={{ range, limit: 8 }} /></Card>
           {showIncome && <Card><SectionTitle title="Income sources" /><IncomeSourcesWidget config={{ range }} /></Card>}
         </div>

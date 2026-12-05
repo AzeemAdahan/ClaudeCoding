@@ -37,7 +37,7 @@ export function Goals() {
       {!data ? <Skeleton className="h-64" /> : active.length === 0 ? (
         <Card><EmptyState icon={<Target />} title="No goals yet" body="An emergency fund, a trip, a new laptop. Set a target and a date and Finance Pro shows what to save each month." action={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Create a goal</Button>} /></Card>
       ) : (
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {active.map((g, i) => (
             <Card key={g.id} className="anim-up flex flex-col" style={{ animationDelay: `${i * 40}ms` }}>
               <div className="flex items-start gap-4">

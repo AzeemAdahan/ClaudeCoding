@@ -6,8 +6,10 @@ import { Card, Field, Input, MoneyInput, PageHeader } from '../components/ui';
 const cents = (s: string) => Math.max(0, toCents(s || '0'));
 const num = (s: string) => Number(s.replace(/[^0-9.]/g, '')) || 0;
 
+/** Results: the headline gets the full width on a phone, the other two sit side by side. */
+const RES = 'grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1';
 function Result({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return <div className="rounded-2xl bg-surface-2 p-4"><p className="text-[13px] text-muted">{label}</p><p className="text-2xl font-semibold tracking-tight num mt-0.5">{value}</p>{sub && <p className="text-xs text-subtle mt-1">{sub}</p>}</div>;
+  return <div className="rounded-2xl bg-surface-2 p-4"><p className="text-[13px] text-muted">{label}</p><p className="text-[22px] sm:text-2xl font-semibold tracking-tight num mt-0.5 break-words">{value}</p>{sub && <p className="text-xs text-subtle mt-1">{sub}</p>}</div>;
 }
 function Box({ icon, title, sub, children }: { icon: React.ReactNode; title: string; sub: string; children: React.ReactNode }) {
   return <Card><div className="flex items-center gap-3 mb-4"><span className="size-10 rounded-full bg-brand-soft text-brand grid place-items-center">{icon}</span><div><h2 className="font-semibold leading-tight">{title}</h2><p className="text-[13px] text-muted">{sub}</p></div></div>{children}</Card>;
@@ -27,7 +29,7 @@ function Compound() {
         <Field label="Starting amount"><MoneyInput value={start} onChange={setStart} /></Field><Field label="Add each month"><MoneyInput value={monthly} onChange={setMonthly} /></Field>
         <Field label="Yearly return (%)"><Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field><Field label="Years"><Input inputMode="numeric" value={years} onChange={(e) => setYears(e.target.value)} /></Field>
       </div>
-      <div className="grid grid-cols-3 gap-3 mt-4"><Result label="You end with" value={money(r.bal, { whole: true })} /><Result label="You put in" value={money(r.put, { whole: true })} /><Result label="Growth" value={money(r.gain, { whole: true })} /></div>
+      <div className={RES}><Result label="You end with" value={money(r.bal, { whole: true })} /><Result label="You put in" value={money(r.put, { whole: true })} /><Result label="Growth" value={money(r.gain, { whole: true })} /></div>
       <p className="text-xs text-subtle mt-3">Returns are never guaranteed. Treat this as a what if.</p>
     </Box>
   );
@@ -44,7 +46,7 @@ function Loan() {
   return (
     <Box icon={<Landmark size={18} />} title="Loan payment" sub="Monthly cost and total interest">
       <div className="grid grid-cols-3 gap-3"><Field label="Amount"><MoneyInput value={amt} onChange={setAmt} /></Field><Field label="APR (%)"><Input inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} /></Field><Field label="Years"><Input inputMode="decimal" value={years} onChange={(e) => setYears(e.target.value)} /></Field></div>
-      {r && <div className="grid grid-cols-3 gap-3 mt-4"><Result label="Monthly" value={money(r.pay, { whole: true })} /><Result label="Total paid" value={money(r.total, { whole: true })} /><Result label="Interest" value={money(r.interest, { whole: true })} /></div>}
+      {r && <div className={RES}><Result label="Monthly" value={money(r.pay, { whole: true })} /><Result label="Total paid" value={money(r.total, { whole: true })} /><Result label="Interest" value={money(r.interest, { whole: true })} /></div>}
     </Box>
   );
 }
@@ -58,7 +60,7 @@ function Emergency() {
   return (
     <Box icon={<PiggyBank size={18} />} title="Emergency fund" sub="How much cushion is enough">
       <div className="grid grid-cols-2 gap-3"><Field label="Monthly essentials"><MoneyInput value={exp} onChange={setExp} /></Field><Field label="Months of cover"><Input inputMode="numeric" value={months} onChange={(e) => setMonths(e.target.value)} /></Field><Field label="Saved so far"><MoneyInput value={saved} onChange={setSaved} /></Field><Field label="Add each month"><MoneyInput value={add} onChange={setAdd} /></Field></div>
-      <div className="grid grid-cols-3 gap-3 mt-4"><Result label="Target" value={money(r.target, { whole: true })} /><Result label="Still to go" value={money(r.gap, { whole: true })} /><Result label="Time" value={r.gap === 0 ? 'Done' : r.wait == null ? '—' : `${r.wait} mo`} /></div>
+      <div className={RES}><Result label="Target" value={money(r.target, { whole: true })} /><Result label="Still to go" value={money(r.gap, { whole: true })} /><Result label="Time" value={r.gap === 0 ? 'Done' : r.wait == null ? '—' : `${r.wait} mo`} /></div>
     </Box>
   );
 }
@@ -84,7 +86,7 @@ export function Tools() {
   return (
     <div className="space-y-5">
       <PageHeader title="Calculators" sub="Quick what if math. Nothing here touches your data." />
-      <div className="grid lg:grid-cols-2 gap-5 items-start"><Compound /><Loan /><Emergency /><FI /></div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start"><Compound /><Loan /><Emergency /><FI /></div>
       <p className="text-xs text-subtle flex items-center gap-1.5"><Calculator size={13} /> Estimates only, not financial advice.</p>
     </div>
   );

@@ -3,15 +3,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ViewSwitch } from '../components/ViewSwitch';
 import { SwipeRow, useTxSwipe } from '../components/SwipeRow';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
+import { ArrowDownToLine, Check, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText, Paperclip, SlidersHorizontal } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import { fmtDate, fromCents, money, rangeDates, RANGES, relDay, todayISO, toCents } from '../lib/format';
 import type { Category, Tx, TxList } from '../lib/types';
-import { AccountSelect, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
+import { AccountSelect, CatBadge, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
 import { Receipts } from '../components/Receipts';
-import { Avatar, Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
+import { Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
+import { useDeleteTx } from '../lib/undo';
 import { openQuickAdd, openScan, toast, useShowIncome } from '../lib/store';
 
 const PAGE = 50;
@@ -25,12 +26,15 @@ export function Transactions() {
   const [review, setReview] = useState(sp.get('review') === '1');
   const dq = useDebounced(q);
   const [account, setAccount] = useState<number | ''>(sp.get('account') ? Number(sp.get('account')) : '');
-  const [category, setCategory] = useState<string>('');
+  const [category, setCategory] = useState<string>(sp.get('category') ?? '');
   const [kind, setKind] = useState<KindFilter>('');
   const [range, setRange] = useState(sp.get('review') === '1' ? 'all' : 'last_90');
   const [sort, setSort] = useState<'date' | 'amount'>('date');
   const [dir, setDir] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const [filterSheet, setFilterSheet] = useState(false);
+  const more = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState<Tx | null>(null);
   const [adding, setAdding] = useState(false);
@@ -40,12 +44,21 @@ export function Transactions() {
   const swipe = useTxSwipe();
 
   useEffect(() => { if (sp.get('new')) { openQuickAdd(); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
-  useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); const ac = sp.get('account'); if (ac) setAccount(Number(ac)); }, [sp]);
+  useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); const ac = sp.get('account'); if (ac) setAccount(Number(ac)); const ca = sp.get('category'); if (ca) { setCategory(ca); setRange('this_month'); } }, [sp]);
   useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, account, category, kind, range, sort, dir, review]);
 
   const showIncome = useShowIncome();
   const filters = { q: dq, account_id: account, category_id: category, kind, ...rangeDates(range), sort, dir, review: review ? '1' : '', no_income: showIncome ? '' : '1' };
-  const { data, isFetching } = useApi<TxList>('/transactions', { ...filters, limit: PAGE, offset: page * PAGE });
+  const limit = Math.min(500, PAGE * (page + 1));
+  const { data, isFetching } = useApi<TxList>('/transactions', { ...filters, limit, offset: 0 });
+  const hasMore = Boolean(data && data.items.length < data.total && limit < 500);
+  // Keep loading as you reach the bottom, like any phone app.
+  useEffect(() => {
+    const el = more.current; if (!el || !hasMore) return;
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting && !isFetching) setPage((p) => p + 1); }, { rootMargin: '400px' });
+    io.observe(el); return () => io.disconnect();
+  }, [hasMore, isFetching]);
+  useEffect(() => { if (!selecting) setSelected(new Set()); }, [selecting]);
 
   const groups = useMemo(() => {
     const out: { date: string; items: Tx[] }[] = [];
@@ -58,6 +71,7 @@ export function Transactions() {
     return out;
   }, [data, sort]);
 
+  const delMany = useDeleteTx(() => { setSelected(new Set()); setConfirmDelete(false); });
   const bulk = useAction((v: { action: string; category_id?: number | null }) => api.post('/transactions/bulk', { ids: [...selected], ...v }), { onSuccess: () => { setSelected(new Set()); setPickBulk(false); setConfirmDelete(false); }, success: 'Updated' });
   const confirmOne = useAction((id: number) => api.post('/transactions/bulk', { ids: [id], action: 'confirm' }), { success: 'Confirmed. Finance Pro will remember this.' });
   const autoSort = useAction(() => api.post<{ checked: number; changed: number }>('/transactions/auto-categorize', {}), { onSuccess: (r) => toast.info(r.changed ? `Sorted ${r.changed} of ${r.checked} transactions` : 'Nothing new to sort. These need a category from you.') });
@@ -86,13 +100,18 @@ export function Transactions() {
       )}
       <Card pad={false} className="mb-4 anim-up">
         <div className="p-3 sm:p-4 flex flex-wrap gap-2.5 items-center">
-          <div className="relative flex-1 min-w-52"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search merchants, notes, tags…" className="pl-9 h-9 text-[13px] rounded-lg" aria-label="Search transactions" /></div>
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-52"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-subtle" /><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search merchants, notes, tags…" className="pl-9 pr-9 h-10 sm:h-9 text-[13px] rounded-xl sm:rounded-lg" aria-label="Search transactions" />{q && <button onClick={() => setQ('')} aria-label="Clear search" className="absolute right-2 top-1/2 -translate-y-1/2 size-7 grid place-items-center rounded-full text-subtle hover:text-ink"><X size={15} /></button>}</div>
           <Select compact className="w-auto min-w-36" value={range} onChange={(e) => setRange(e.target.value)} aria-label="Date range">{RANGES.filter((r) => r.key !== 'last_6m').map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</Select>
-          <AccountSelect compact allowAll value={account} onChange={setAccount} className="w-auto min-w-36" aria-label="Account" />
-          <Select compact className="w-auto min-w-36" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
-            <option value="">All categories</option><option value="none">Uncategorized</option>
-            {(cats ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </Select>
+          <div className="hidden sm:contents">
+            <AccountSelect compact allowAll value={account} onChange={setAccount} className="w-auto min-w-36" aria-label="Account" />
+            <Select compact className="w-auto min-w-36" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+              <option value="">All categories</option><option value="none">Uncategorized</option>
+              {(cats ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </div>
+          <button onClick={() => setFilterSheet(true)} className={cx('sm:hidden press h-9 px-3.5 rounded-xl border text-[13px] font-medium inline-flex items-center gap-1.5', account || category ? 'border-brand text-brand bg-brand-soft' : 'border-line text-ink bg-surface')}>
+            <SlidersHorizontal size={14} />Filters{account || category ? ` · ${(account ? 1 : 0) + (category ? 1 : 0)}` : ''}
+          </button>
           <Segmented size="sm" value={kind} onChange={setKind} options={[{ value: '', label: 'All' }, { value: 'expense', label: 'Spending' }, ...(showIncome ? [{ value: 'income' as const, label: 'Income' }] : []), { value: 'transfer', label: 'Transfers' }]} />
           {filtered && <button onClick={() => { setQ(''); setAccount(''); setCategory(''); setKind(''); if (review) { sp.delete('review'); sp.delete('q'); setSp(sp, { replace: true }); setReview(false); } }} className="text-[13px] text-brand font-medium hover:underline">Clear</button>}
         </div>
@@ -102,6 +121,7 @@ export function Transactions() {
             <span>Spending <b className="num text-ink font-semibold">{money(data.spending, { whole: true })}</b></span>
             {showIncome && <span>Net <b className={cx('num font-semibold', data.income - data.spending >= 0 ? 'text-pos' : 'text-neg')}>{money(data.income - data.spending, { sign: true, whole: true })}</b></span>}
             {category === 'none' && data.total > 0 && <button onClick={() => autoSort.mutate()} className="text-brand font-medium hover:underline disabled:opacity-50" disabled={autoSort.isPending}>{autoSort.isPending ? 'Sorting…' : 'Auto-sort these'}</button>}
+            <button onClick={() => setSelecting((v) => !v)} className="sm:hidden font-medium text-brand">{selecting ? 'Done' : 'Select'}</button>
             <span className="ml-auto flex items-center gap-1">Sort
               <button className="font-medium text-ink hover:text-brand" onClick={() => { if (sort === 'date') { setSort('amount'); setDir('asc'); } else { setSort('date'); setDir('desc'); } }}>{sort === 'date' ? 'Date' : 'Amount'}</button>
               <button className="text-ink hover:text-brand" aria-label="Toggle sort direction" onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>{dir === 'asc' ? '↑' : '↓'}</button>
@@ -132,33 +152,34 @@ export function Transactions() {
                 )}
                 {g.items.map((t) => (
                   <SwipeRow key={t.id} className="border-b border-line last:border-0" {...swipe.props(t)}>
-                  <div onClick={() => setOpen(t)} className={cx('flex items-center gap-3 px-4 py-2.5 cursor-pointer hover:bg-surface-2/60 transition-colors', selected.has(t.id) && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
-                    <span onClick={(e) => e.stopPropagation()} className="hidden sm:block"><Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} /></span>
-                    <Avatar name={t.merchant} color={t.category_color} size={36} />
+                  <div onClick={() => (selecting ? toggle(t.id) : setOpen(t))} className={cx('flex items-center gap-3 px-4 py-3 sm:py-2.5 cursor-pointer hover:bg-surface-2/60 transition-colors', selected.has(t.id) && 'bg-brand-soft/40', t.excluded ? 'opacity-55' : '')}>
+                    <span onClick={(e) => e.stopPropagation()} className={cx(selecting ? 'block' : 'hidden sm:block')}><Checkbox checked={selected.has(t.id)} onChange={() => toggle(t.id)} /></span>
+                    <CatBadge icon={t.category_icon} color={t.category_color} size={38} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
-                      <p className="text-xs text-muted truncate">{t.account_name}{t.account_mask ? ` ··${t.account_mask}` : ''}{g.date ? '' : ` · ${fmtDate(t.date)}`}<span className="sm:hidden">{t.category_name ? ` · ${t.category_name}` : ' · No category'}</span>{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
+                      <p className="text-[15px] sm:text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
+                      <p className="text-[13px] sm:text-xs text-muted truncate"><span className="sm:hidden">{t.category_name ?? 'No category'} · </span>{t.account_name}<span className="hidden sm:inline">{t.account_mask ? ` ··${t.account_mask}` : ''}</span>{g.date ? '' : ` · ${fmtDate(t.date)}`}{(t.receipts ?? 0) > 0 && <Paperclip size={11} className="inline ml-1.5 -mt-0.5" />}{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
                     </div>
                     <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>
-                    <span className={cx('num text-sm font-medium w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
+                    <span className={cx('num text-[15px] sm:text-sm font-semibold sm:font-medium sm:w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
                     {review && t.needs_review ? <button onClick={(e) => { e.stopPropagation(); confirmOne.mutate(t.id); }} className="press size-9 -mr-1 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0" aria-label={`Confirm ${t.merchant}`}><Check size={16} /></button> : null}
                   </div>
                   </SwipeRow>
                 ))}
               </section>
             ))}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-line text-[13px] text-muted">
-              <span>{page * PAGE + 1}–{Math.min((page + 1) * PAGE, data.total)} of {data.total.toLocaleString()}</span>
-              <div className="flex gap-1"><Button size="sm" disabled={page === 0} onClick={() => setPage(page - 1)} icon={<ChevronLeft size={15} />}>Prev</Button><Button size="sm" disabled={(page + 1) * PAGE >= data.total} onClick={() => setPage(page + 1)}>Next<ChevronRight size={15} /></Button></div>
+            <div ref={more} className="px-4 py-4 border-t border-line text-[13px] text-muted text-center">
+              {hasMore ? <button onClick={() => setPage((p) => p + 1)} className="press font-medium text-brand">{isFetching ? 'Loading…' : `Show more (${(data.total - data.items.length).toLocaleString()} left)`}</button>
+                : data.items.length < data.total ? <span>Showing the first {data.items.length.toLocaleString()} of {data.total.toLocaleString()}. Search or filter to find older ones.</span>
+                : <span>That's all {data.total.toLocaleString()}.</span>}
             </div>
           </div>
         )}
       </Card>
 
       {selected.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 lg:translate-x-[calc(-50%+8rem)] z-40 anim-pop">
+        <div className="fixed left-1/2 -translate-x-1/2 lg:translate-x-[calc(-50%+8rem)] z-50 anim-pop bottom-[calc(max(env(safe-area-inset-bottom),14px)+82px)] lg:bottom-4">
           <div className="flex items-center gap-2 rounded-2xl bg-ink text-bg shadow-2xl px-4 py-2.5 text-sm">
-            <span className="font-medium pr-2">{selected.size} selected</span>
+            <span className="font-medium pr-1 whitespace-nowrap">{selected.size}</span>
             <button onClick={() => setPickBulk(true)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-8 hover:bg-white/15"><Tag size={14} />Categorize</button>
             <button onClick={() => bulk.mutate({ action: 'exclude' })} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-8 hover:bg-white/15"><EyeOff size={14} />Hide</button>
             <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 rounded-lg px-2.5 h-8 hover:bg-white/15"><Trash2 size={14} />Delete</button>
@@ -168,7 +189,17 @@ export function Transactions() {
       )}
 
       <CategoryPicker open={pickBulk} onClose={() => setPickBulk(false)} title={`Categorize ${selected.size} transactions`} allowNone onPick={(c) => bulk.mutate({ action: 'category', category_id: c?.id ?? null })} />
-      <ConfirmModal open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => bulk.mutate({ action: 'delete' })} loading={bulk.isPending} danger confirmLabel="Delete" title={`Delete ${selected.size} transactions?`} body="This can't be undone. To keep a transaction but remove it from reports, use Hide instead." />
+      <ConfirmModal open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => delMany.mutate([...selected])} loading={delMany.isPending} danger confirmLabel="Delete" title={`Delete ${selected.size} transactions?`} body="You can undo this for a few seconds afterwards. To keep them but leave them out of reports, use Hide instead." />
+      <Modal open={filterSheet} onClose={() => setFilterSheet(false)} title="Filters" size="sm"
+        footer={<><Button onClick={() => { setAccount(''); setCategory(''); }}>Reset</Button><Button variant="primary" onClick={() => setFilterSheet(false)}>Show {data ? data.total.toLocaleString() : ''} results</Button></>}>
+        <div className="space-y-4">
+          <Field label="Account"><AccountSelect allowAll value={account} onChange={setAccount} /></Field>
+          <Field label="Category"><Select value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All categories</option><option value="none">Uncategorized</option>
+            {(cats ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select></Field>
+        </div>
+      </Modal>
       <TxDrawer tx={open} onClose={() => setOpen(null)} />
       {swipe.modals}
       <TxForm open={adding} onClose={() => setAdding(false)} />
@@ -186,7 +217,6 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   const [similar, setSimilar] = useState(true);
   const [rule, setRule] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [confirm, setConfirm] = useState(false);
   const [tripId, setTripId] = useState<number | ''>('');
   const [tripCat, setTripCat] = useState('Other');
   const trips = useApi<{ trips: { id: number; name: string }[] }>('/trips', {}, Boolean(tx));
@@ -205,16 +235,16 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
     ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
     ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
   }), { success: 'Saved', onSuccess: (r: any) => { if (r?.also_updated) toast.info(`Also set ${r.also_updated} more “${r.merchant}” in your review inbox`); onClose(); } });
-  const del = useAction(() => api.del(`/transactions/${tx!.id}`), { success: 'Deleted', onSuccess: () => { setConfirm(false); onClose(); } });
+  const del = useDeleteTx(() => onClose());
 
   if (!tx) return null;
   const shown = cat === undefined ? { name: tx.category_name, color: tx.category_color, icon: tx.category_icon } : cat ? cat : { name: null, color: null, icon: null };
   return (
     <>
       <Drawer open onClose={onClose} title="Transaction"
-        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => setConfirm(true)}>Delete</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save changes</Button></>}>
+        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => del.mutate([tx.id])}>Delete</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save changes</Button></>}>
         <div className="text-center pb-5 border-b border-line mb-5">
-          <Avatar name={tx.merchant} color={tx.category_color} size={52} />
+          <span className="inline-block"><CatBadge icon={shown.icon} color={shown.color} size={56} /></span>
           <p className={cx('text-3xl font-semibold tracking-tight num mt-3', tx.amount > 0 && 'text-pos')}>{money(tx.amount, { sign: true })}</p>
           <p className="text-sm text-muted mt-1">{fmtDate(tx.date, { year: true, weekday: true })} · {tx.account_name}{tx.account_mask ? ` ··${tx.account_mask}` : ''}</p>
           {tx.pending ? <Badge className="mt-2" tone="warn">Pending</Badge> : null}
@@ -253,7 +283,6 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
         </div>
       </Drawer>
       <CategoryPicker open={picking} onClose={() => setPicking(false)} allowNone onPick={(c) => { setCat(c); setPicking(false); }} />
-      <ConfirmModal open={confirm} onClose={() => setConfirm(false)} onConfirm={() => del.mutate()} loading={del.isPending} danger confirmLabel="Delete" title="Delete this transaction?" body="This can't be undone." />
     </>
   );
 }

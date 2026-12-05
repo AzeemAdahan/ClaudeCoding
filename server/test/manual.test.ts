@@ -693,3 +693,34 @@ test('weekly recap: this week so far, last week, top categories and quiet days',
   assert.equal(prev.week.reduce((n: number, d: any) => n + d.spent, 0), prev.spent);
   assert.equal((await api('/transactions/recap?offset=-99')).json.offset, -12, 'clamped');
 });
+
+test('deleting can be undone: the row, its receipt and the balance all come back', async () => {
+  const accts = (await api('/accounts')).json.accounts;
+  const chk = accts.find((a: any) => a.type === 'checking');
+  const bal = (await api('/accounts')).json.accounts.find((a: any) => a.id === chk.id).balance;
+  const t = (await api('/transactions', { body: { account_id: chk.id, date: day(0), amount: -4321, name: 'Undo Bakery', notes: 'keep me' } })).json;
+  const PIX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  assert.equal((await api(`/receipts/tx/${t.id}`, { body: { data: PIX, thumb: PIX } })).status, 201);
+  const balOf = async () => (await api('/accounts')).json.accounts.find((a: any) => a.id === chk.id).balance;
+  assert.equal(await balOf(), bal - 4321);
+
+  const del = await api(`/transactions/${t.id}`, { method: 'DELETE' });
+  assert.ok(del.json.undo);
+  assert.equal(await balOf(), bal);
+  assert.equal((await api('/transactions?q=Undo%20Bakery')).json.total, 0);
+
+  const back = await api('/transactions/undo-delete', { body: { token: del.json.undo } });
+  assert.equal(back.json.restored, 1);
+  const again = (await api('/transactions?q=Undo%20Bakery')).json.items[0];
+  assert.equal(again.id, t.id);
+  assert.equal(again.notes, 'keep me');
+  assert.equal(await balOf(), bal - 4321);
+  assert.equal((await api(`/receipts/tx/${t.id}`)).json.length, 1);
+  assert.equal((await api('/transactions/undo-delete', { body: { token: del.json.undo } })).status, 410, 'a token works once');
+
+  const bulk = await api('/transactions/bulk', { body: { ids: [t.id], action: 'delete' } });
+  assert.equal(bulk.json.changed, 1);
+  assert.equal(await balOf(), bal, 'bulk delete also gives the balance back');
+  await api('/transactions/undo-delete', { body: { token: bulk.json.undo } });
+  assert.equal((await api('/transactions?q=Undo%20Bakery')).json.total, 1);
+});

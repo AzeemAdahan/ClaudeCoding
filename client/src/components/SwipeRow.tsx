@@ -4,7 +4,9 @@ import { api } from '../lib/api';
 import { useAction } from '../lib/hooks';
 import type { Category, Tx } from '../lib/types';
 import { CategoryPicker } from './shared';
-import { ConfirmModal, cx } from './ui';
+import { cx } from './ui';
+import { useDeleteTx } from '../lib/undo';
+import { buzz } from '../lib/store';
 
 export interface SwipeAction { label: string; icon: React.ReactNode; tone: 'brand' | 'neg' | 'pos'; onClick: () => void }
 const W = 76;
@@ -42,7 +44,8 @@ export function SwipeRow({ children, right = [], left, className }: { children: 
           if (locked.current !== 'h') return;
           moved.current = true;
           const next = rest.current + dx;
-          cur.current = Math.max(-rW - 18, Math.min(lW + 18, next));
+          const full = (box.current?.offsetWidth ?? 360) * 0.92;
+          cur.current = Math.max(right.length ? -full : -rW - 18, Math.min(lW + 18, next));
           setX(cur.current);
         }}
         onTouchEnd={(e) => {
@@ -50,8 +53,10 @@ export function SwipeRow({ children, right = [], left, className }: { children: 
           start.current = null;
           if (locked.current === 'h') {
             setDrag(false);
-            const at = cur.current;
-            settle(at < -rW / 3 && rW ? -rW : at > lW / 2 && lW ? lW : 0);
+            const at = cur.current, w = box.current?.offsetWidth ?? 360;
+            const last = right[right.length - 1];
+            if (last && at < -w * 0.6) { buzz(); settle(0); last.onClick(); }
+            else { const to = at < -rW / 3 && rW ? -rW : at > lW / 2 && lW ? lW : 0; if (to !== 0 && rest.current === 0) buzz(); settle(to); }
             setTimeout(() => { moved.current = false; }, 60);
           }
           locked.current = null;
@@ -66,21 +71,19 @@ export function SwipeRow({ children, right = [], left, className }: { children: 
 /** The actions behind a swiped purchase, with the sheets they open. Shared by the calendar and the list. */
 export function useTxSwipe() {
   const [pick, setPick] = useState<Tx | null>(null);
-  const [del, setDel] = useState<Tx | null>(null);
   const recat = useAction((v: { tx: Tx; cat: Category | null }) => api.patch(`/transactions/${v.tx.id}`, { category_id: v.cat?.id ?? null, apply_to_similar: true }), { success: 'Category updated', onSuccess: () => setPick(null) });
-  const remove = useAction((id: number) => api.del(`/transactions/${id}`), { success: 'Deleted', onSuccess: () => setDel(null) });
+  const remove = useDeleteTx();
   const confirm = useAction((id: number) => api.post('/transactions/bulk', { ids: [id], action: 'confirm' }), { success: 'Confirmed' });
   const props = (t: Tx) => ({
     right: [
       { label: 'Category', icon: <Tag size={19} />, tone: 'brand' as const, onClick: () => setPick(t) },
-      { label: 'Delete', icon: <Trash2 size={19} />, tone: 'neg' as const, onClick: () => setDel(t) },
+      { label: 'Delete', icon: <Trash2 size={19} />, tone: 'neg' as const, onClick: () => remove.mutate([t.id]) },
     ],
     left: t.needs_review ? { label: 'Confirm', icon: <Check size={19} />, tone: 'pos' as const, onClick: () => confirm.mutate(t.id) } : undefined,
   });
   const modals = (
     <>
       <CategoryPicker open={Boolean(pick)} onClose={() => setPick(null)} title={pick ? `Category for ${pick.merchant}` : ''} allowNone onPick={(c) => pick && recat.mutate({ tx: pick, cat: c })} />
-      <ConfirmModal open={Boolean(del)} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del.id)} loading={remove.isPending} danger confirmLabel="Delete" title={`Delete ${del?.merchant ?? 'this'}?`} body="This can't be undone. To keep it but leave it out of reports, open it and use Hide." />
     </>
   );
   return { props, modals };

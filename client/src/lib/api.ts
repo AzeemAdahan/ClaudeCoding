@@ -10,6 +10,9 @@ let engine: Promise<{ request: (m: string, u: string, b?: unknown, h?: Record<st
 export const startEngine = () => (engine ??= import(/* @vite-ignore */ new URL('engine/engine.js', document.baseURI).href)
   .then((m) => m.start(new URL('engine/sql-wasm.wasm', document.baseURI).href)));
 
+/** Write any pending changes to the phone's storage right now. */
+export const flushEngine = async () => { if (engine) await (await engine).flush(); };
+
 interface Raw { status: number; ok: boolean; text: string; headers: Record<string, string> }
 async function raw(method: string, path: string, body?: unknown): Promise<Raw> {
   if (LOCAL) {

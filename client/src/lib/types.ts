@@ -82,7 +82,7 @@ export interface CardInfo {
 }
 export interface AccountDetail {
   account: Account; card: CardInfo | null; window: { from: string; to: string; label: string };
-  summary: { month_spent: number; month_count: number; avg_month: number; window_spent: number; transactions: number; since: string | null; review: number; biggest: { merchant: string; amount: number; date: string } | null };
+  summary: { month_spent: number; month_count: number; avg_month: number; window_spent: number; window_count: number; transactions: number; since: string | null; review: number; biggest: { merchant: string; amount: number; date: string } | null };
   categories: { category_id: number | null; name: string; color: string; icon: string; amount: number; count: number; pct: number }[];
   merchants: { merchant: string; amount: number; count: number; last: string }[];
   months: { month: string; spent: number; payments: number }[];

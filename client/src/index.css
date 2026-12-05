@@ -126,7 +126,8 @@ body {
 @media (min-width: 640px) { .sheet { max-height: min(90dvh, calc(var(--vvh, 100dvh) - 32px)); } }
 .sheet-body { -webkit-overflow-scrolling: touch; }
 /* iOS zooms the page into any field with text under 16px. Phones get 16px fields so nothing jumps. */
-@media (pointer: coarse) { input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px !important; } }
+/* Text you type stays at 16px on phones: easier to read while typing, and Safari never zooms. Compact dropdowns may stay smaller. */
+@media (pointer: coarse) { input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select:not([class*="text-[13px]"]) { font-size: 16px !important; } }
 .pb-safe { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .anim-up { animation: fade-up .35s cubic-bezier(.2,.7,.2,1) both; }
 .anim-fade { animation: fade-in .2s ease both; }
@@ -169,5 +170,5 @@ body {
 html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 button, a, summary, [role="button"] { touch-action: manipulation; }
 @media (pointer: coarse) {
-  :is(input, select, textarea)[class*="text-sm"], :is(input, select, textarea)[class*="text-[13px]"], :is(input, select, textarea)[class*="text-[14px]"], :is(input, select, textarea)[class*="text-[15px]"] { font-size: 16px !important; }
+  :is(input, textarea)[class*="text-sm"], :is(input, textarea)[class*="text-[13px]"], :is(input, textarea)[class*="text-[14px]"], :is(input, textarea)[class*="text-[15px]"], select[class*="text-sm"]:not([class*="text-[13px]"]) { font-size: 16px !important; }
 }

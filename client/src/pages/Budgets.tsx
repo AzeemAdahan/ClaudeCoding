@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useShowIncome } from '../lib/store';
-import { ChevronLeft, ChevronRight, PiggyBank, Plus, Repeat, Wand2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PiggyBank, Plus, Repeat, Wand2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import type { BudgetsResponse } from '../lib/types';
 import { api } from '../lib/api';
 import { useAction, useApi, useBudgets } from '../lib/hooks';
 import { fmtMonth, fromCents, money, toCents } from '../lib/format';
 import { CategorySelect } from '../components/shared';
-import { Button, Card, EmptyState, Field, IconButton, Modal, MoneyInput, PageHeader, Progress, SectionTitle, Skeleton, cx } from '../components/ui';
+import { Button, Card, EmptyState, Field, IconButton, Modal, MoneyInput, PageHeader, Progress, SectionTitle, Skeleton, Switch, cx } from '../components/ui';
+
+type BudgetItem = BudgetsResponse['items'][number];
 import { Icon } from '../lib/icons';
 import { budgetTone } from '../widgets/widgets';
 
@@ -19,16 +23,13 @@ export function Budgets() {
   const [month, setMonth] = useState(thisMonth());
   const { data } = useBudgets(month);
   const [modal, setModal] = useState<{ category_id: number | null; amount: string; locked: boolean } | null>(null);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [draft, setDraft] = useState('');
+  const [openB, setOpenB] = useState<BudgetItem | null>(null);
   const [fill, setFill] = useState(false);
-  const save = useAction((v: { category_id: number; amount: number; rollover?: boolean }) => api.put('/budgets', v), { success: 'Budget saved', onSuccess: () => { setModal(null); setEditing(null); } });
-  const roll = useAction((v: { category_id: number; amount: number; rollover: boolean }) => api.put('/budgets', v));
-  const del = useAction((id: number) => api.del(`/budgets/${id}`), { success: 'Budget removed' });
+  const save = useAction((v: { category_id: number; amount: number; rollover?: boolean }) => api.put('/budgets', v), { success: 'Budget saved', onSuccess: () => setModal(null) });
   const current = month === thisMonth();
   const daysInMonth = (() => { const [y, m] = month.split('-').map(Number); return new Date(y, m, 0).getDate(); })();
   const dayOfMonth = current ? new Date().getDate() : daysInMonth;
-  useEffect(() => { setEditing(null); }, [month]);
+  useEffect(() => { setOpenB(null); }, [month]);
 
   const hasBudget = new Set(data?.items.map((i) => i.category_id));
   const planIncome = data ? Math.max(data.expected_income, data.income) : 0;
@@ -73,39 +74,32 @@ export function Budgets() {
                 {data.items.map((b) => {
                   const tone = budgetTone(b.spent, b.available);
                   const left = b.available - b.spent;
+                  const pace = current ? dayOfMonth / daysInMonth : 1;
                   return (
-                    <div key={b.id} className="px-5 py-4 group">
+                    <button key={b.id} onClick={() => setOpenB(b)} className="press w-full text-left px-5 py-4 block hover:bg-surface-2/50 transition-colors">
                       <div className="flex items-center gap-3">
                         <span className="size-10 rounded-full grid place-items-center text-white shrink-0" style={{ background: b.color }}><Icon name={b.icon} size={18} /></span>
                         <div className="min-w-0 flex-1">
-                          <p className="font-medium">{b.name}</p>
-                          <p className={cx('text-[13px] num', tone === 'neg' ? 'text-neg font-medium' : 'text-muted')}>
+                          <p className="font-medium truncate">{b.name}{b.rollover ? <Repeat size={12} className="inline ml-1.5 -mt-0.5 text-brand" aria-label="Rolls over" /> : null}</p>
+                          <p className={cx('text-[13px] num truncate', tone === 'neg' ? 'text-neg font-medium' : 'text-muted')}>
                             {left >= 0 ? `${money(left, { whole: true })} left` : `${money(-left, { whole: true })} over`}
                             {b.rollover && b.carry !== 0 && <span className="text-subtle"> · {b.carry > 0 ? '+' : '−'}{money(Math.abs(b.carry), { whole: true })} carried</span>}
                           </p>
                         </div>
-                        <div className="text-right">
-                          <p className="num text-sm"><span className="font-semibold">{money(b.spent, { whole: true })}</span> <span className="text-muted">of</span>{' '}
-                            {editing === b.id ? (
-                              <input autoFocus inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value.replace(/[^0-9.]/g, ''))}
-                                onBlur={() => { const c = toCents(draft); if (c > 0 && c !== b.amount) save.mutate({ category_id: b.category_id, amount: c }); else setEditing(null); }}
-                                onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(null); }}
-                                className="w-20 h-8 rounded-lg border border-brand bg-surface px-1.5 text-right text-sm num focus:outline-none" aria-label={`Budget for ${b.name}`} />
-                            ) : (
-                              <button onClick={() => { setEditing(b.id); setDraft(fromCents(b.amount).replace(/\.00$/, '')); }} className="underline decoration-dotted underline-offset-4 decoration-subtle hover:text-brand" title="Tap to edit">{money(b.available, { whole: true })}</button>
-                            )}</p>
-                        </div>
-                        <IconButton label={b.rollover ? 'Turn off rollover' : 'Roll unused money into next month'} size="sm" onClick={() => roll.mutate({ category_id: b.category_id, amount: b.amount, rollover: !b.rollover })} className={b.rollover ? 'text-brand bg-brand-soft' : ''}><Repeat size={15} /></IconButton>
-                        <IconButton label={`Remove ${b.name} budget`} size="sm" onClick={() => del.mutate(b.id)} className="md:opacity-0 group-hover:opacity-100 focus:opacity-100"><X size={16} /></IconButton>
+                        <p className="num text-[14px] text-right shrink-0 whitespace-nowrap"><span className="font-semibold">{money(b.spent, { whole: true })}</span><span className="text-muted"> / {money(b.available, { whole: true })}</span></p>
+                        <ChevronRight size={16} className="text-subtle shrink-0 -mr-1" />
                       </div>
-                      <Progress value={b.available > 0 ? b.spent / b.available : 1} tone={tone} className="mt-3" height={6} />
-                    </div>
+                      <div className="relative mt-3">
+                        <Progress value={b.available > 0 ? b.spent / b.available : 1} tone={tone} height={6} />
+                        {current && <span className="absolute -top-[3px] -bottom-[3px] w-0.5 rounded-full bg-ink/25" style={{ left: `${pace * 100}%` }} aria-hidden />}
+                      </div>
+                    </button>
                   );
                 })}
               </div>
             </Card>
           )}
-          {data.items.length > 0 && <p className="text-xs text-subtle mt-3 px-1">The loop icon turns on rollover. Unused money from last month adds to this month, and overspending comes off.</p>}
+          {data.items.length > 0 && <p className="text-xs text-subtle mt-3 px-1">Tap a budget to change it, roll unused money forward, or see what you bought.{current ? ' The thin line on each bar is where you would be at an even pace.' : ''}</p>}
 
           {data.unbudgeted.length > 0 && (
             <section className="mt-8">
@@ -134,8 +128,48 @@ export function Budgets() {
           </div>
         )}
       </Modal>
+      {openB && <BudgetSheet b={openB} month={month} current={current} day={dayOfMonth} days={daysInMonth} onClose={() => setOpenB(null)} />}
       {fill && <FillModal onClose={() => setFill(false)} existing={hasBudget} />}
     </div>
+  );
+}
+
+function BudgetSheet({ b, month, current, day, days, onClose }: { b: BudgetItem; month: string; current: boolean; day: number; days: number; onClose: () => void }) {
+  const nav = useNavigate();
+  const [amount, setAmount] = useState(fromCents(b.amount).replace(/\.00$/, ''));
+  const [rollover, setRollover] = useState(Boolean(b.rollover));
+  const save = useAction(() => api.put('/budgets', { category_id: b.category_id, amount: toCents(amount), rollover }), { success: 'Budget saved', onSuccess: onClose });
+  const del = useAction(() => api.del(`/budgets/${b.id}`), { success: 'Budget removed', onSuccess: onClose });
+  const left = b.available - b.spent;
+  const projected = current && day > 2 ? Math.round((b.spent / day) * days) : null;
+  const perDay = current && left > 0 ? Math.floor(left / Math.max(1, days - day + 1)) : null;
+  const tone = budgetTone(b.spent, b.available);
+  return (
+    <Modal open onClose={onClose} title={b.name} size="sm"
+      footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg mr-auto" loading={del.isPending} onClick={() => del.mutate()}>Remove</Button><Button variant="primary" loading={save.isPending} disabled={toCents(amount) <= 0} onClick={() => save.mutate()}>Save</Button></>}>
+      <div className="space-y-5">
+        <div className="flex items-center gap-4">
+          <span className="size-12 rounded-full grid place-items-center text-white shrink-0" style={{ background: b.color }}><Icon name={b.icon} size={22} /></span>
+          <div className="min-w-0">
+            <p className={cx('text-[26px] leading-none font-semibold tracking-tight num', tone === 'neg' && 'text-neg')}>{money(Math.abs(left), { whole: true })} <span className="text-[15px] font-medium text-muted">{left >= 0 ? 'left' : 'over'}</span></p>
+            <p className="text-[13px] text-muted mt-1 num">{money(b.spent, { whole: true })} spent of {money(b.available, { whole: true })} in {fmtMonth(month, true)}</p>
+          </div>
+        </div>
+        <Progress value={b.available > 0 ? b.spent / b.available : 1} tone={tone} height={8} />
+        {(perDay != null || projected != null) && (
+          <div className="grid grid-cols-2 gap-2.5">
+            {perDay != null && <div className="rounded-2xl bg-surface-2 p-3"><p className="text-[11.5px] text-muted">Per day from here</p><p className="num font-semibold mt-0.5">{money(perDay, { whole: true })}</p></div>}
+            {projected != null && <div className="rounded-2xl bg-surface-2 p-3"><p className="text-[11.5px] text-muted">At this pace</p><p className={cx('num font-semibold mt-0.5', projected > b.available ? 'text-neg' : 'text-pos')}>{money(projected, { whole: true })}</p></div>}
+          </div>
+        )}
+        <Field label="Monthly limit"><MoneyInput value={amount} onChange={setAmount} placeholder="0" /></Field>
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-line p-3.5">
+          <div><p className="text-sm font-medium">Roll over</p><p className="text-xs text-muted">Unused money adds to next month. Overspending comes off it.</p></div>
+          <Switch checked={rollover} onChange={setRollover} label="Roll over" />
+        </div>
+        <button onClick={() => nav(`/transactions?category=${b.category_id}`)} className="press w-full flex items-center justify-between rounded-2xl border border-line px-4 h-12 text-[15px] font-medium">See what you bought<ChevronRight size={17} className="text-subtle" /></button>
+      </div>
+    </Modal>
   );
 }
 

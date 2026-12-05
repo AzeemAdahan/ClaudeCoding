@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './index.css';
 import { LOCAL, startEngine } from './lib/api';
+import { keepUpdated } from './lib/update';
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: false } },
@@ -21,6 +22,6 @@ if (LOCAL) {
   // Start the on-device server straight away so the first screen is not waiting on it.
   startEngine().catch(() => {});
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    addEventListener('load', () => navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {}));
+    addEventListener('load', () => keepUpdated(import.meta.env.BASE_URL + 'sw.js'));
   }
 }

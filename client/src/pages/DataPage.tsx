@@ -143,7 +143,7 @@ function ImportFlow() {
               <ChevronDown size={18} className={cx('text-muted transition-transform', open && 'rotate-180')} />
             </button>
             {open && (
-              <div className="grid sm:grid-cols-2 gap-3 mt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
                 {(['date', 'description', 'amount', 'debit', 'credit', 'category', 'account', 'notes', 'tags'] as Field[]).map((f) => (
                   <Labeled key={f} label={FIELD_LABEL[f]} hint={f === 'debit' ? 'Only if money out and in are separate columns.' : undefined}>
                     <Select value={mapping[f]} onChange={(e) => setField(f, Number(e.target.value))}>
@@ -160,7 +160,7 @@ function ImportFlow() {
             <>
               <Card className="anim-up space-y-4">
                 <SectionTitle title="How to read the numbers" />
-                <div className="grid sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <p className="text-[13px] font-medium mb-1.5">Spending shows up as</p>
                     <Segmented value={spendingPositive ? 'pos' : 'neg'} onChange={(v) => setFlip(v === 'pos')} options={[{ value: 'neg', label: 'Negative numbers' }, { value: 'pos', label: 'Positive numbers' }]} />

@@ -194,7 +194,7 @@ function NewDashboardModal({ open, onClose, templates, onCreate, saving }: { ope
       footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={() => onCreate({ name: name.trim() || (templates.find((t) => t.key === tpl)?.name ?? 'Dashboard'), template: tpl })}>Create dashboard</Button></>}>
       <div className="space-y-4">
         <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Monthly review" maxLength={40} autoFocus /></Field>
-        <div className="grid sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {ordered.map((t) => (
             <button key={t.key} type="button" onClick={() => setTpl(t.key)} className={cx('text-left flex gap-3 rounded-xl border p-3.5 transition-all', tpl === t.key ? 'border-brand bg-brand-soft/60 ring-2 ring-brand/20' : 'border-line hover:bg-surface-2')}>
               <span className="size-10 shrink-0 rounded-xl bg-brand-soft text-brand grid place-items-center"><Icon name={TEMPLATE_INFO[t.key]?.icon} /></span>

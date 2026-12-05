@@ -67,7 +67,7 @@ export function Accounts() {
       {items && items.length > 0 && (
         <section className="mb-8">
           <h2 className="text-[15px] font-semibold mb-3">Bank connections</h2>
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {items.map((it) => (
               <Card key={it.id} className="flex items-center gap-4">
                 <span className="size-11 rounded-xl bg-brand-soft text-brand grid place-items-center shrink-0"><Building2 size={20} /></span>

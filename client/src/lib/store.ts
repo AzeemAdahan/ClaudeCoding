@@ -1,23 +1,31 @@
 import { useSyncExternalStore } from 'react';
 
 // ---- toasts ----
-export interface ToastItem { id: number; kind: 'success' | 'error' | 'info'; text: string }
+export interface ToastItem { id: number; kind: 'success' | 'error' | 'info'; text: string; action?: { label: string; run: () => void } }
 let toasts: ToastItem[] = [];
 let tid = 0;
 const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
-const push = (kind: ToastItem['kind'], text: string) => {
+const push = (kind: ToastItem['kind'], text: string, action?: ToastItem['action']) => {
   const id = ++tid;
-  toasts = [...toasts, { id, kind, text }].slice(-4);
+  toasts = [...toasts, { id, kind, text, action }].slice(-4);
   emit();
-  setTimeout(() => dismiss(id), kind === 'error' ? 6000 : 3200);
+  setTimeout(() => dismiss(id), action ? 7000 : kind === 'error' ? 6000 : 3200);
+  if (kind === 'error') buzz('error'); else if (kind === 'success') buzz();
 };
 export const dismiss = (id: number) => { toasts = toasts.filter((t) => t.id !== id); emit(); };
 export const toast = {
   success: (t: string) => push('success', t),
   error: (t: string) => push('error', t),
   info: (t: string) => push('info', t),
+  /** A toast with one button, like Undo. */
+  action: (t: string, label: string, run: () => void) => push('success', t, { label, run }),
 };
+
+/** A short tap of feedback on phones that support it (Android; iOS Safari ignores it quietly). */
+export function buzz(kind: 'tap' | 'error' = 'tap') {
+  try { if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(kind === 'error' ? [30, 40, 30] : 12); } catch { /* not supported */ }
+}
 export const useToasts = () => useSyncExternalStore((cb) => (subs.add(cb), () => subs.delete(cb)), () => toasts);
 
 // ---- theme ----

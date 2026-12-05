@@ -46,10 +46,11 @@ export function Categories() {
               <div className="mb-2.5 px-1"><h2 className="text-[15px] font-semibold">{label}</h2><p className="text-xs text-muted">{sub}</p></div>
               <Card pad={false} className="divide-y divide-line">
                 {cats.filter((c) => c.kind === k).map((c) => (
-                  <div key={c.id} className="flex items-center gap-3.5 px-5 py-3 group">
-                    <span className="size-9 rounded-xl grid place-items-center text-white shrink-0" style={{ background: c.color }}><Icon name={c.icon} size={17} /></span>
-                    <span className="flex-1 font-medium text-sm">{c.name}</span>
-                    <span className="text-xs text-muted num">{c.tx_count} transactions</span>
+                  <div key={c.id} className="flex items-center gap-3 pl-4 pr-3 sm:px-5 py-2.5 group">
+                    <button onClick={() => setEditCat(c)} className="press flex-1 min-w-0 flex items-center gap-3.5 text-left py-0.5" aria-label={`Edit ${c.name}`}>
+                      <span className="size-10 rounded-xl grid place-items-center text-white shrink-0" style={{ background: c.color }}><Icon name={c.icon} size={18} /></span>
+                      <span className="min-w-0"><span className="block font-medium text-[15px] sm:text-sm truncate">{c.name}</span><span className="block text-xs text-muted num">{c.tx_count === 0 ? 'Not used yet' : `${c.tx_count} ${c.tx_count === 1 ? 'transaction' : 'transactions'}`}</span></span>
+                    </button>
                     <IconButton label={`Edit ${c.name}`} size="sm" onClick={() => setEditCat(c)}><Pencil size={15} /></IconButton>
                     <IconButton label={`Delete ${c.name}`} size="sm" className="hover:text-neg" onClick={() => { setReassign(null); setRemoving(c); }}><Trash2 size={15} /></IconButton>
                   </div>

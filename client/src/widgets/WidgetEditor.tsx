@@ -55,7 +55,7 @@ export function WidgetEditor({ open, onClose, onSave, initial, saving }: { open:
           <Button variant="primary" loading={saving} disabled={Boolean(needsCategory)} onClick={() => { onSave(current!); setDraft(null); }}>{editing ? 'Save changes' : 'Add to dashboard'}</Button>
         </>) : undefined}>
       {!meta || !current ? (
-        <div className="grid sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {WIDGETS.filter((m) => showIncome || !isIncomeWidget({ type: m.type })).map((m) => (
             <button key={m.type} onClick={() => pick(m)} className="group text-left flex gap-3 rounded-xl border border-line p-3.5 hover:border-brand/50 hover:bg-brand-soft/40 transition-all">
               <span className="size-10 shrink-0 rounded-xl bg-brand-soft text-brand grid place-items-center group-hover:scale-105 transition-transform"><Icon name={m.icon} /></span>

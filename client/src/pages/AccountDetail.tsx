@@ -120,7 +120,7 @@ export function AccountDetail() {
         <Segmented value={period} onChange={setPeriod} options={PERIODS} />
       </div>
       <Card>
-        <p className="text-sm text-muted mb-4">{d.window.label} · <span className="num font-medium text-ink">{money(s.window_spent, { whole: true })}</span> across {s.transactions} {s.transactions === 1 ? 'purchase' : 'purchases'}</p>
+        <p className="text-sm text-muted mb-4">{d.window.label} · <span className="num font-medium text-ink">{money(s.window_spent, { whole: true })}</span> across {s.window_count} {s.window_count === 1 ? 'purchase' : 'purchases'}</p>
         <BarList items={d.categories.slice(0, 8).map((x) => ({ label: x.name, value: x.amount, sub: pct(x.pct), color: x.color }))} />
       </Card>
 

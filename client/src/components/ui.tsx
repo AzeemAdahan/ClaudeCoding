@@ -376,6 +376,7 @@ export function ToastHost() {
             {t.kind === 'error' ? <X size={12} strokeWidth={3} /> : <Check size={12} strokeWidth={3} />}
           </span>
           <p className="flex-1 min-w-0">{t.text}</p>
+          {t.action && <button onClick={(e) => { e.stopPropagation(); dismiss(t.id); t.action!.run(); }} className="press -my-1 h-7 px-3 rounded-full bg-brand text-on-brand text-[13px] font-semibold shrink-0">{t.action.label}</button>}
           <button onClick={() => dismiss(t.id)} className="text-subtle hover:text-ink" aria-label="Dismiss"><X size={16} /></button>
         </div>
       ))}

@@ -8,6 +8,7 @@ import { Callout, Card, EmptyState, PageHeader, SectionTitle, Segmented, Skeleto
 
 export function Forecast() {
   const [days, setDays] = useState('60');
+  const [all, setAll] = useState(false);
   const { data, isLoading } = useForecast(Number(days));
   if (isLoading || !data) return <div className="space-y-4"><Skeleton className="h-10 w-56" /><Skeleton className="h-72" /></div>;
   if (!data.has_cash) return <div><PageHeader title="Cash forecast" sub="Where your checking balance is heading." /><EmptyState icon={<TrendingUp />} title="Add a checking or cash account" body="The forecast starts from your cash balance, then adds paychecks and subtracts bills and your usual spending." /></div>;
@@ -19,10 +20,10 @@ export function Forecast() {
     <div className="space-y-5">
       <PageHeader title="Cash forecast" sub="Your cash balance if the next weeks look like your recent ones." actions={<Segmented value={days} onChange={setDays} options={[{ value: '30', label: '30 days' }, { value: '60', label: '60' }, { value: '90', label: '90' }]} />} />
       {negative && <Callout tone="neg">You could dip below zero around {fmtDate(data.low!.date)}. That is a good week to move money in or hold off on spending.</Callout>}
-      <div className="grid sm:grid-cols-3 gap-4">
-        <Card><p className="text-[13px] text-muted font-medium">Today</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.start, { whole: true })}</p></Card>
-        <Card><p className="text-[13px] text-muted font-medium">Lowest point</p><p className={`text-[26px] font-semibold tracking-tight num mt-1 ${negative ? 'text-neg' : ''}`}>{data.low ? money(data.low.balance, { whole: true }) : '—'}</p><p className="text-xs text-subtle mt-1">{data.low ? fmtDate(data.low.date) : ''}</p></Card>
-        <Card><p className="text-[13px] text-muted font-medium">In {days} days</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.end, { whole: true })}</p><p className="text-xs text-subtle mt-1 num">Everyday spending about {money(data.per_day, { whole: true })} a day</p></Card>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <Card className="col-span-2 sm:col-span-1"><p className="text-[13px] text-muted font-medium">Today</p><p className="text-[26px] font-semibold tracking-tight num mt-1">{money(data.start, { whole: true })}</p></Card>
+        <Card><p className="text-[13px] text-muted font-medium">Lowest point</p><p className={`text-[22px] sm:text-[26px] font-semibold tracking-tight num mt-1 ${negative ? 'text-neg' : ''}`}>{data.low ? money(data.low.balance, { whole: true }) : '—'}</p><p className="text-xs text-subtle mt-1">{data.low ? fmtDate(data.low.date) : ''}</p></Card>
+        <Card><p className="text-[13px] text-muted font-medium">In {days} days</p><p className="text-[22px] sm:text-[26px] font-semibold tracking-tight num mt-1">{money(data.end, { whole: true })}</p><p className="text-xs text-subtle mt-1 num">About {money(data.per_day, { whole: true })} a day on everyday spending</p></Card>
       </div>
       <Card>
         <SectionTitle title="Projected balance" />
@@ -44,9 +45,10 @@ export function Forecast() {
         <div className="p-5 pb-2"><SectionTitle title="What is coming" sub="Bills and paychecks in this window" /></div>
         <div className="divide-y divide-line">
           {events.length === 0 && <p className="p-5 text-sm text-muted">No bills or paychecks scheduled.</p>}
-          {events.map((e, i) => (
-            <div key={i} className="flex items-center justify-between px-5 py-3"><div><p className="font-medium">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date, { weekday: true })}</p></div><p className={`font-semibold num ${e.amount > 0 ? 'text-pos' : ''}`}>{money(e.amount, { sign: true })}</p></div>
+          {(all ? events : events.slice(0, 8)).map((e, i) => (
+            <div key={i} className="flex items-center justify-between gap-3 px-5 py-3"><div className="min-w-0"><p className="font-medium truncate">{e.name}</p><p className="text-[13px] text-muted">{fmtDate(e.date, { weekday: true })}</p></div><p className={`font-semibold num shrink-0 ${e.amount > 0 ? 'text-pos' : ''}`}>{money(e.amount, { sign: true })}</p></div>
           ))}
+          {events.length > 8 && <button onClick={() => setAll(!all)} className="press w-full py-3.5 text-[14px] font-semibold text-brand">{all ? 'Show less' : `Show all ${events.length}`}</button>}
         </div>
       </Card>
     </div>

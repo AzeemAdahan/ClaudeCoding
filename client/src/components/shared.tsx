@@ -161,3 +161,8 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (v: s
     </div>
   );
 }
+
+/** A category's icon on its colour, the round badge used beside purchases. */
+export function CatBadge({ icon, color, size = 40 }: { icon?: string | null; color?: string | null; size?: number }) {
+  return <span className="rounded-full grid place-items-center text-white shrink-0" style={{ width: size, height: size, background: color ?? 'var(--subtle)' }}><Icon name={icon ?? 'circle-help'} size={Math.round(size * 0.43)} /></span>;
+}

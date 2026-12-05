@@ -125,7 +125,7 @@ export function accountDetail(db: DB, userId: number, aid: number, period: strin
 
   return {
     account: a, card, window: win,
-    summary: { month_spent: monthSum.spent, month_count: monthSum.count, avg_month: avgMonth, window_spent: catTotal, transactions: total.n, since: total.first, review, biggest: biggest ?? null },
+    summary: { month_spent: monthSum.spent, month_count: monthSum.count, avg_month: avgMonth, window_spent: catTotal, window_count: categories.reduce((n, c) => n + c.count, 0), transactions: total.n, since: total.first, review, biggest: biggest ?? null },
     categories, merchants, months, cycles, payments, recent, subscriptions: subs,
   };
 }
