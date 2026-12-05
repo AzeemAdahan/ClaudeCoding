@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Pencil, Plus, Trash2, Wand2 } from 'lucide-react';
+import { ArrowRight, Pencil, Plus, RotateCcw, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useCategories, useRules } from '../lib/hooks';
 import { toast, useShowIncome } from '../lib/store';
@@ -25,16 +25,22 @@ export function Categories() {
   const [reassign, setReassign] = useState<number | null>(null);
   const delCat = useAction((v: { id: number; to: number | null }) => api.del(`/categories/${v.id}${v.to ? `?reassign_to=${v.to}` : ''}`), { success: 'Category deleted', onSuccess: () => setRemoving(null) });
   const delRule = useAction((id: number) => api.del(`/rules/${id}`), { success: 'Rule deleted' });
+  const autoSort = useAction(() => api.post<{ checked: number; changed: number }>('/transactions/auto-categorize', { include_other: true }), { onSuccess: (r) => toast.info(r.changed ? `Sorted ${r.changed} of ${r.checked} transactions` : 'Nothing new to sort') });
+  const restore = useAction(() => api.post<{ added: number }>('/categories/restore-defaults'), { onSuccess: (r) => toast.success(r.added ? `Added back ${r.added} built in ${r.added === 1 ? 'category' : 'categories'}` : 'You already have all the built in categories') });
   const apply = useAction(() => api.post<{ applied: number }>('/rules/apply'), { onSuccess: (r) => toast.success(r.applied ? `Updated ${r.applied} transactions` : 'Everything already matches your rules') });
 
   return (
     <div>
       <PageHeader title="Categories & Rules" sub="Shape how Finance Pro sorts your money."
-        actions={tab === 'categories' ? <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditCat('new')}>New category</Button> : <><Button size="sm" icon={<Wand2 size={15} />} loading={apply.isPending} onClick={() => apply.mutate()}>Apply to all</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditRule('new')}>New rule</Button></>} />
+        actions={tab === 'categories' ? <><Button size="sm" icon={<Sparkles size={15} />} loading={autoSort.isPending} onClick={() => autoSort.mutate()}>Auto-sort</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditCat('new')}>New category</Button></> : <><Button size="sm" icon={<Wand2 size={15} />} loading={apply.isPending} onClick={() => apply.mutate()}>Apply to all</Button><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEditRule('new')}>New rule</Button></>} />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: 'categories', label: 'Categories', count: cats?.length }, { value: 'rules', label: 'Rules', count: rules?.length }]} />
 
       {tab === 'categories' && (!cats ? <Skeleton className="h-96" /> : (
         <div className="space-y-6">
+          <div className="rounded-[22px] bg-brand-soft border border-line p-4 text-sm flex gap-3 items-start">
+            <Sparkles size={18} className="text-brand mt-0.5 shrink-0" />
+            <p className="text-muted leading-relaxed"><b className="text-ink font-semibold">Finance Pro sorts for you.</b> It checks your rules, then what you picked for the same merchant before, then recognizes restaurants, grocery stores, gas, streaming and more. Add a category and any merchant with that word in its name lands there. Fix one and it remembers.</p>
+          </div>
           {KINDS.filter((x) => showIncome || x.k !== 'income').map(({ k, label, sub }) => (
             <section key={k} className="anim-up">
               <div className="mb-2.5 px-1"><h2 className="text-[15px] font-semibold">{label}</h2><p className="text-xs text-muted">{sub}</p></div>
@@ -51,6 +57,7 @@ export function Categories() {
               </Card>
             </section>
           ))}
+          <div className="flex justify-center"><Button size="sm" variant="ghost" icon={<RotateCcw size={14} />} loading={restore.isPending} onClick={() => restore.mutate()}>Put back built in categories</Button></div>
         </div>
       ))}
 

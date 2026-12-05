@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CalendarRange, MapPin, Pencil, Plane, Plus, Trash2, Unlink, Users } from 'lucide-react';
+import { ArrowLeft, CalendarRange, MapPin, Paperclip, Pencil, Plane, Plus, Scissors, Trash2, Unlink, Users } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAction, useApi } from '../lib/hooks';
 import { fmtDate, fromCents, money, todayISO, toCents, addDaysISO } from '../lib/format';
 import { openQuickAdd, toast } from '../lib/store';
 import { Icon } from '../lib/icons';
 import type { Trip, TripDetail } from '../lib/types';
+import { SplitModal, SplitSection, TRIP_PARTS, type SplitTarget } from './TripSplit';
 import { Badge, Button, Card, ConfirmModal, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Progress, SectionTitle, Skeleton, Textarea, cx } from '../components/ui';
 
-const CATS = ['Flights', 'Lodging', 'Food', 'Transport', 'Activities', 'Shopping', 'Other'];
+const CATS = TRIP_PARTS;
 const CAT_ICON: Record<string, string> = { Flights: 'plane', Lodging: 'home', Food: 'utensils', Transport: 'bus', Activities: 'camera', Shopping: 'shopping-bag', Other: 'tag' };
 const COLORS = ['#c4622d', '#2a6fdb', '#2f7d4f', '#8a4bb8', '#d9a01e', '#d6547a', '#475569'];
 const TRIP_ICONS = ['plane', 'palm', 'camera', 'car', 'home', 'bike', 'gem', 'heart'];
@@ -73,6 +74,7 @@ export function TripDetailPage() {
   const [edit, setEdit] = useState(false);
   const [plan, setPlan] = useState(false);
   const [del, setDel] = useState(false);
+  const [splitting, setSplitting] = useState<SplitTarget | null>(null);
   const attach = useAction(() => api.post<{ attached: number }>(`/trips/${id}/attach`, { from_dates: true }), { onSuccess: (r) => toast.success(r.attached ? `Added ${r.attached} purchases from your trip dates` : 'No loose spending in those dates') });
   const detach = useAction((txId: number) => api.post('/trips/detach', { ids: [txId] }), { success: 'Removed from the trip' });
   const remove = useAction(() => api.del(`/trips/${id}`), { success: 'Trip deleted', onSuccess: () => nav('/trips', { replace: true }) });
@@ -107,10 +109,12 @@ export function TripDetailPage() {
       </div>
 
       <div className="grid grid-cols-3 gap-3">
-        <Card className="!p-4"><p className="text-[12px] text-muted font-medium">Per person</p><p className="text-lg font-semibold num mt-1">{money(data.per_person, { whole: true })}</p></Card>
+        <Card className="!p-4"><p className="text-[12px] text-muted font-medium">{data.people.length > 1 ? 'Group total' : 'Per person'}</p><p className="text-lg font-semibold num mt-1">{money(data.people.length > 1 ? data.group_spent : data.per_person, { whole: true })}</p></Card>
         <Card className="!p-4"><p className="text-[12px] text-muted font-medium">Per day</p><p className="text-lg font-semibold num mt-1">{money(data.per_day_actual, { whole: true })}</p>{data.per_day_budget > 0 && <p className="text-[11px] text-subtle num">plan {money(data.per_day_budget, { whole: true })}</p>}</Card>
         <Card className="!p-4"><p className="text-[12px] text-muted font-medium">Length</p><p className="text-lg font-semibold num mt-1">{t.days} days</p></Card>
       </div>
+
+      <SplitSection data={data} onEdit={setSplitting} />
 
       <Card pad={false}>
         <div className="p-5 pb-2"><SectionTitle title="Budget by category" action={<Button size="sm" onClick={() => setPlan(true)}>{data.lines.some((l) => l.planned > 0) ? 'Edit plan' : 'Plan it out'}</Button>} /></div>
@@ -141,9 +145,10 @@ export function TripDetailPage() {
           <div className="divide-y divide-line">
             {data.transactions.map((x) => (
               <div key={x.id} className="flex items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1"><p className="font-medium truncate">{x.merchant}</p><p className="text-[13px] text-muted truncate">{fmtDate(x.date)} · {x.account_name}</p></div>
-                <Badge>{x.trip_cat ?? 'Other'}</Badge>
+                <div className="min-w-0 flex-1"><p className="font-medium truncate">{x.merchant}</p><p className="text-[13px] text-muted truncate">{fmtDate(x.date)} · {x.account_name}{x.receipts > 0 && <Paperclip size={11} className="inline ml-1.5 -mt-0.5" aria-label="Has a receipt" />}</p></div>
+                {x.split > 0 ? <Badge tone="brand">Split</Badge> : <Badge>{x.trip_cat ?? 'Other'}</Badge>}
                 <p className={cx('font-semibold num min-w-[5.5rem] whitespace-nowrap text-right', x.amount > 0 && 'text-pos')}>{money(x.amount, { sign: true })}</p>
+                {data.people.length > 1 && x.amount < 0 && <button onClick={() => setSplitting({ type: 'tx', tx: x })} className="text-subtle hover:text-brand p-1" aria-label="Split this purchase"><Scissors size={15} /></button>}
                 <button onClick={() => detach.mutate(x.id)} className="text-subtle hover:text-ink p-1" aria-label="Remove from trip"><Unlink size={15} /></button>
               </div>
             ))}
@@ -155,6 +160,7 @@ export function TripDetailPage() {
       <div className="pt-2"><Button variant="ghost" className="text-neg" icon={<Trash2 size={15} />} onClick={() => setDel(true)}>Delete trip</Button></div>
 
       {edit && <TripForm trip={t} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
+      {splitting && <SplitModal data={data} target={splitting} onClose={() => setSplitting(null)} />}
       {plan && <PlanLines tripId={t.id} lines={data.lines} onClose={() => setPlan(false)} />}
       <ConfirmModal open={del} onClose={() => setDel(false)} onConfirm={() => remove.mutate()} loading={remove.isPending} danger confirmLabel="Delete trip" title={`Delete ${t.name}?`} body="Your transactions stay. They just stop being part of this trip." />
     </div>

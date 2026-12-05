@@ -6,7 +6,7 @@ import { addDaysISO, currencySymbol, todayISO, toCents } from '../lib/format';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import type { TxList, Trip } from '../lib/types';
 import { Icon } from '../lib/icons';
-import { AccountSelect, CategoryPicker } from './shared';
+import { AccountSelect, CategoryPicker, useDebounced } from './shared';
 import { Button, cx, Field, Input, Modal, Segmented } from './ui';
 
 type Kind = 'expense' | 'income' | 'transfer';
@@ -25,6 +25,8 @@ export function QuickAdd() {
   const [name, setName] = useState('');
   const [cat, setCat] = useState<number | null>(null);
   const [touchedCat, setTouchedCat] = useState(false);
+  const [hint, setHint] = useState('');
+  const dname = useDebounced(name, 350);
   const [account, setAccount] = useState<number | ''>('');
   const [to, setTo] = useState<number | ''>('');
   const [date, setDate] = useState(todayISO());
@@ -59,9 +61,21 @@ export function QuickAdd() {
   useEffect(() => {
     if (touchedCat || !name) return;
     const hit = items.find((t) => t.merchant.toLowerCase() === name.trim().toLowerCase() && t.category_id);
-    if (hit) setCat(hit.category_id);
+    if (hit) { setCat(hit.category_id); setHint('Same as last time'); }
   }, [name, items, touchedCat]);
-  useEffect(() => { if (!touchedCat) setCat(null); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Otherwise ask Finance Pro what it recognises: restaurants, grocery stores, gas, streaming and so on.
+  useEffect(() => {
+    if (!open || touchedCat || kind !== 'expense' || dname.trim().length < 3) return;
+    if (items.some((t) => t.merchant.toLowerCase() === dname.trim().toLowerCase() && t.category_id)) return;
+    let live = true;
+    api.get<{ category_id: number | null; source: string | null }>('/transactions/suggest?merchant=' + encodeURIComponent(dname.trim())).then((r) => {
+      if (!live) return;
+      if (r.category_id) { setCat(r.category_id); setHint(r.source === 'rule' ? 'From your rule' : r.source === 'learned' ? 'Same as last time' : 'Recognized from the name'); }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [dname, touchedCat, kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!name.trim()) setHint(''); }, [name]);
+  useEffect(() => { if (!touchedCat) setCat(null); setHint(''); }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cents = Math.abs(toCents(amount || '0'));
   const valid = cents > 0 && account !== '' && (kind !== 'transfer' || (to !== '' && to !== account));
@@ -100,7 +114,7 @@ export function QuickAdd() {
               <datalist id="qa-merchants">{merchants.map((m) => <option key={m} value={m} />)}</datalist>
             </Field>
             <div>
-              <p className="text-[13px] font-medium mb-1.5">Category</p>
+              <p className="text-[13px] font-medium mb-1.5">Category{hint && cat && !touchedCat && <span className="ml-2 text-xs font-normal text-brand">{hint}</span>}</p>
               <div className="flex flex-wrap gap-1.5">
                 {chips.map((c) => (
                   <button type="button" key={c.id} onClick={() => { setCat(c.id === cat ? null : c.id); setTouchedCat(true); }}

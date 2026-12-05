@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Banknote, Bitcoin, Building2, CreditCard, EyeOff, Home, Landmark, Link2, MoreHorizontal, PiggyBank, Plus, RefreshCw, TrendingUp, Wallet, Pencil, Trash2, Unplug } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
-import { fromCents, money, timeAgo, toCents } from '../lib/format';
+import { dueIn, fromCents, money, pct, timeAgo, toCents } from '../lib/format';
 import { toast } from '../lib/store';
-import type { Account, AccountType, PlaidItem } from '../lib/types';
+import type { Account, AccountType, CardsOverview, PlaidItem } from '../lib/types';
 import { usePlaid } from '../components/plaid';
-import { Badge, Button, Callout, Card, Checkbox, ConfirmModal, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, RangeSelect, SectionTitle, Select, Skeleton, Switch, cx } from '../components/ui';
+import { Badge, Button, Callout, Card, Checkbox, ConfirmModal, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, Progress, RangeSelect, SectionTitle, Select, Skeleton, Switch, cx } from '../components/ui';
 import { NetWorthWidget } from '../widgets/widgets';
 import { RANGES } from '../lib/format';
 import { ISSUERS, cardName, issuerFor } from '../lib/cards';
@@ -62,6 +62,8 @@ export function Accounts() {
         <NetWorthWidget config={{ range }} />
       </Card>
 
+      <CardsStrip />
+
       {items && items.length > 0 && (
         <section className="mb-8">
           <h2 className="text-[15px] font-semibold mb-3">Bank connections</h2>
@@ -103,10 +105,10 @@ export function Accounts() {
                     return (
                       <div key={a.id} className={cx('flex items-center gap-3.5 px-4 py-3.5', a.is_hidden && 'opacity-55')}>
                         {(() => { const iss = a.type === 'credit' ? issuerFor(a) : undefined; return iss ? <span className="h-9 w-[52px] rounded-lg grid place-items-center text-white shrink-0 shadow-sm" style={{ background: `linear-gradient(135deg, ${iss.color}, color-mix(in srgb, ${iss.color} 55%, #000))` }}><CreditCard size={17} /></span> : <span className="size-10 rounded-xl bg-surface-2 text-muted grid place-items-center shrink-0"><M.icon size={19} /></span>; })()}
-                        <div className="min-w-0 flex-1">
+                        <Link to={`/accounts/${a.id}`} className="min-w-0 flex-1 press">
                           <p className="font-medium text-sm truncate">{a.name}{a.mask && <span className="text-subtle font-normal"> ··{a.mask}</span>}</p>
                           <p className="text-xs text-muted truncate">{a.institution || 'Manual'}{a.is_manual ? ' · manual' : ''}{a.is_hidden ? ' · hidden' : !a.in_networth ? ' · not in net worth' : ''}</p>
-                        </div>
+                        </Link>
                         <span className="num font-semibold">{money(a.balance)}</span>
                         <Menu trigger={<span className="size-9 grid place-items-center rounded-lg text-muted hover:bg-surface-2"><MoreHorizontal size={18} /></span>}
                           items={[{ label: 'Edit', icon: <Pencil size={15} />, onClick: () => setEditing(a) },
@@ -157,14 +159,20 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
   const [minPay, setMinPay] = useState('');
   const [mask, setMask] = useState('');
   const [issuer, setIssuer] = useState('');
+  const [limit, setLimit] = useState('');
+  const [stmtDay, setStmtDay] = useState('');
+  const [dueDay, setDueDay] = useState('');
+  const [rewards, setRewards] = useState('');
   useEffect(() => {
     if (!target) return;
-    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); setMask(''); setIssuer(''); }
-    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); setMask(acct.mask ?? ''); setIssuer(''); }
+    if (isNew) { setName(''); setType('checking'); setInstitution(''); setBalance(''); setInNet(true); setApr(''); setMinPay(''); setMask(''); setIssuer(''); setLimit(''); setStmtDay(''); setDueDay(''); setRewards(''); }
+    else if (acct) { setName(acct.name); setType(acct.type); setInstitution(acct.institution ?? ''); setBalance(fromCents(Math.abs(acct.balance))); setInNet(Boolean(acct.in_networth)); setApr(acct.apr ? String(acct.apr) : ''); setMinPay(acct.min_payment ? fromCents(acct.min_payment) : ''); setMask(acct.mask ?? ''); setIssuer(''); setLimit(acct.credit_limit ? fromCents(acct.credit_limit) : ''); setStmtDay(acct.statement_day ? String(acct.statement_day) : ''); setDueDay(acct.due_day ? String(acct.due_day) : ''); setRewards(acct.rewards_rate ? String(acct.rewards_rate) : ''); }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
   const debt = type === 'credit' || type === 'loan';
   const save = useAction(() => {
-    const debtBits = { apr: Number(apr) || 0, min_payment: Math.abs(toCents(minPay || '0')) };
+    const day = (v: string) => { const n = Number(v); return n >= 1 && n <= 31 ? Math.round(n) : null; };
+    const cardBits = type === 'credit' ? { credit_limit: Math.abs(toCents(limit || '0')), statement_day: day(stmtDay), due_day: day(dueDay), rewards_rate: Number(rewards) || 0 } : {};
+    const debtBits = { apr: Number(apr) || 0, min_payment: Math.abs(toCents(minPay || '0')), ...cardBits };
     const cents = Math.abs(toCents(balance || '0')) * (debt ? -1 : Math.sign(toCents(balance || '0')) || 1);
     return isNew ? api.post('/accounts', { name: name.trim(), type, institution: institution.trim() || undefined, balance: debt ? Math.abs(toCents(balance || '0')) : toCents(balance || '0'), mask: mask || undefined, ...(debt ? debtBits : {}) })
       : api.patch(`/accounts/${acct!.id}`, { name: name.trim(), in_networth: inNet, mask: linked ? undefined : mask || null, ...(debt ? debtBits : {}), ...(linked ? {} : { type, institution: institution.trim(), balance: cents }) });
@@ -205,8 +213,49 @@ function AccountModal({ target, onClose }: { target: Account | 'new' | null; onC
           </>
         )}
         {debt && <div className="grid grid-cols-2 gap-3"><Field label="APR (%)" hint="Used by the debt payoff planner."><Input inputMode="decimal" value={apr} onChange={(e) => setApr(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="22.9" /></Field><Field label="Minimum payment"><MoneyInput value={minPay} onChange={setMinPay} placeholder="35.00" /></Field></div>}
+        {type === 'credit' && (
+          <div className="rounded-2xl border border-line p-3.5 space-y-3">
+            <p className="text-[13px] font-medium">Card details <span className="text-muted font-normal">(optional, unlocks the in-depth view)</span></p>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Credit limit"><MoneyInput value={limit} onChange={setLimit} placeholder="10,000" /></Field>
+              <Field label="Rewards (%)"><Input inputMode="decimal" value={rewards} onChange={(e) => setRewards(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="2" /></Field>
+              <Field label="Statement closes on day"><Input inputMode="numeric" value={stmtDay} onChange={(e) => setStmtDay(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="1 to 31" /></Field>
+              <Field label="Payment due on day"><Input inputMode="numeric" value={dueDay} onChange={(e) => setDueDay(e.target.value.replace(/\D/g, '').slice(0, 2))} placeholder="1 to 31" /></Field>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between rounded-xl border border-line p-3.5"><div><p className="text-sm font-medium">Include in net worth</p><p className="text-xs text-muted">Turn off for accounts you want to track separately.</p></div><Switch checked={inNet} onChange={setInNet} label="Include in net worth" /></div>
       </div>
     </Modal>
+  );
+}
+
+/** All your cards at a glance: balance, how much of the limit is used and when each is due. */
+function CardsStrip() {
+  const { data } = useApi<CardsOverview>('/accounts/cards/overview');
+  if (!data || data.cards.length === 0) return null;
+  const t = data.totals;
+  return (
+    <section className="mb-8">
+      <div className="flex items-baseline justify-between mb-2.5 px-1">
+        <h2 className="text-[15px] font-semibold">Your cards</h2>
+        <span className="text-sm text-muted num">{money(t.owed, { whole: true })} owed{t.utilization != null ? ` · ${pct(t.utilization)} used` : ''}</span>
+      </div>
+      {data.next_due && <Callout className="mb-3">Next payment: <b>{data.next_due.name}</b> {dueIn(data.next_due.next_due).toLowerCase()}, balance {money(data.next_due.owed, { whole: true })}.</Callout>}
+      <div className="flex gap-3 overflow-x-auto -mx-4 px-4 pb-1 snap-x">
+        {data.cards.map((c) => {
+          const iss = issuerFor({ name: c.name, institution: c.institution });
+          const bg = iss?.color ?? '#475569';
+          return (
+            <Link key={c.id} to={`/accounts/${c.id}`} className="press snap-start shrink-0 w-[250px] rounded-[22px] text-white p-4 shadow-card" style={{ background: `linear-gradient(135deg, ${bg}, color-mix(in srgb, ${bg} 55%, #000))` }}>
+              <p className="text-[13px] font-semibold truncate">{c.name}{c.mask ? ` ··${c.mask}` : ''}</p>
+              <p className="text-[26px] font-semibold tracking-tight num mt-3 leading-none">{money(c.owed, { whole: true })}</p>
+              {c.utilization != null ? <div className="mt-3 h-1.5 rounded-full bg-white/25 overflow-hidden"><div className="h-full bg-white rounded-full" style={{ width: `${Math.min(1, c.utilization) * 100}%` }} /></div> : <div className="mt-3 h-1.5" />}
+              <p className="text-[12px] opacity-90 mt-2 num">{c.utilization != null ? `${pct(c.utilization)} of limit` : 'Add a limit'}{c.days_to_due != null ? ` · due ${dueIn(c.next_due!).replace(/^in /, 'in ')}` : ''}</p>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
   );
 }

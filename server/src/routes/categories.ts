@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
-import { applyRulesToAll } from '../categories.js';
+import { applyRulesToAll, seedCategories } from '../categories.js';
 import { HttpError, id, parse } from '../util.js';
 import type { Ctx } from '../sync.js';
 
@@ -24,6 +24,23 @@ export function categoriesRouter({ db }: Ctx) {
     const row = run(db, 'insert into categories (user_id, name, kind, color, icon, sort) values (?,?,?,?,?,(select coalesce(max(sort),0)+1 from categories where user_id=?))',
       userId, b.name, b.kind, b.color ?? '#8b95a7', b.icon ?? 'tag', userId);
     res.status(201).json(get(db, 'select * from categories where id=?', row.id));
+  });
+
+  /** Put back any of the built in categories you removed. Existing ones are left alone. */
+  r.post('/restore-defaults', (req, res) => {
+    const userId = uid(req);
+    const before = get<{ n: number }>(db, 'select count(*) n from categories where user_id=?', userId)?.n ?? 0;
+    seedCategories(db, userId);
+    const after = get<{ n: number }>(db, 'select count(*) n from categories where user_id=?', userId)?.n ?? 0;
+    res.json({ added: after - before });
+  });
+
+  /** Save a new order for the list. */
+  r.post('/reorder', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({ ids: z.array(z.number().int()).min(1).max(500) }), req.body);
+    tx(db, () => b.ids.forEach((cid, i) => run(db, 'update categories set sort=? where id=? and user_id=?', i, cid, userId)));
+    res.json({ ok: true });
   });
 
   r.patch('/:id', (req, res) => {

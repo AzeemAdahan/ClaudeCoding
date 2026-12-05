@@ -2,7 +2,8 @@ import express, { Router } from 'express';
 import { all, get, run, type DB } from '../db.js';
 import { randomToken, sha256 } from '../crypto.js';
 import { HttpError, today } from '../util.js';
-import { cleanMerchant, loadRules, matchRule } from '../categories.js';
+import { cleanMerchant } from '../categories.js';
+import { suggestCategory } from '../recognize.js';
 import { parseAlert, splitTransactions, toCents } from '../capture.js';
 import { activeTrip, guessTripCat } from '../trips.js';
 import type { Ctx } from '../sync.js';
@@ -81,14 +82,15 @@ export function captureTransaction(db: DB, user: { id: number; capture_account_i
   const dup = get<any>(db, `select id from transactions where user_id=? and account_id=? and amount=? and lower(merchant)=lower(?) and date=? and needs_review=1 and created_at > datetime('now','${window}')${sameBatch.length ? ` and id not in (${sameBatch.join(',')})` : ''}`, user.id, acct.id, amount, merchant, date);
   if (dup) return { ok: true, duplicate: true, id: dup.id, merchant, amount: amount / 100, date, account: acct.name };
 
-  const cat = matchRule(loadRules(db, user.id), { name: rawMerchant, merchant })?.category_id ?? null;
+  const sug = suggestCategory(db, user.id, { name: rawMerchant, merchant, amount });
+  const cat = sug.category_id;
   // On a trip? File spending under it so the trip budget tracks itself.
   const trip = amount < 0 ? activeTrip(db, user.id, date) : undefined;
   const catName = cat ? get<{ name: string }>(db, 'select name from categories where id=?', cat)?.name : null;
-  const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, notes, is_manual, needs_review, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,1,1,?,?)`,
-    user.id, acct.id, date, amount, rawMerchant, merchant, cat, source === 'screenshot' ? 'Captured from screenshot' : text ? 'Captured from alert' : 'Captured from iPhone', trip?.id ?? null, trip ? guessTripCat(catName) : null);
+  const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, cat_source, notes, is_manual, needs_review, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,?,1,1,?,?)`,
+    user.id, acct.id, date, amount, rawMerchant, merchant, cat, sug.source, source === 'screenshot' ? 'Captured from screenshot' : text ? 'Captured from alert' : 'Captured from iPhone', trip?.id ?? null, trip ? guessTripCat(catName) : null);
   run(db, 'update accounts set balance = balance + ? where id=?', amount, acct.id);
-  return { ok: true, id: row.id, merchant, amount: amount / 100, date, account: acct.name, categorized: cat != null, trip: trip?.id ?? null };
+  return { ok: true, id: row.id, merchant, amount: amount / 100, date, account: acct.name, categorized: cat != null, category: catName, cat_source: sug.source, trip: trip?.id ?? null };
 }
 
 export const newCaptureToken = () => 'ledger_' + randomToken(24);

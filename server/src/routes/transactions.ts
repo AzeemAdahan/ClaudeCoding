@@ -7,7 +7,10 @@ import { HttpError, id, parse } from '../util.js';
 import { KIND } from '../sql.js';
 import { guessTripCat } from '../trips.js';
 import { captureMany, captureTransaction } from './capture.js';
-import { cleanMerchant, loadRules, matchRule } from '../categories.js';
+import { cleanMerchant } from '../categories.js';
+import { makeCategorizer } from '../recognize.js';
+import { forgetExpenseFor, rescaleExpense } from '../split.js';
+import { dropReceipts } from './receipts.js';
 import type { Ctx } from '../sync.js';
 
 const FROM = `transactions t join accounts a on a.id = t.account_id left join categories c on c.id = t.category_id`;
@@ -44,7 +47,8 @@ function buildWhere(req: Request) {
   return { where: where.join(' and '), params, f };
 }
 
-const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review, t.trip_id, t.trip_cat,
+const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review, t.trip_id, t.trip_cat, t.cat_source,
+  (select count(*) from receipts rc where rc.tx_id = t.id) receipts, (select count(*) from trip_expenses te where te.tx_id = t.id) split,
   c.name category_name, c.color category_color, c.icon category_icon, ${KIND} kind, a.name account_name, a.mask account_mask`;
 
 const csvCell = (v: unknown) => {
@@ -69,9 +73,9 @@ export function transactionsRouter({ db }: Ctx) {
 
   r.get('/export.csv', (req, res) => {
     const { where, params } = buildWhere(req);
-    const rows = all<any>(db, `select ${SELECT} from ${FROM} where ${where} order by t.date desc, t.id desc`, ...params);
-    const header = ['Date', 'Merchant', 'Description', 'Amount', 'Category', 'Account', 'Notes', 'Tags'];
-    const body = rows.map((t) => [t.date, t.merchant, t.name, (t.amount / 100).toFixed(2), t.category_name ?? '', t.account_name, t.notes, t.tags].map(csvCell).join(','));
+    const rows = all<any>(db, `select ${SELECT}, (select name from trips where id=t.trip_id) trip_name from ${FROM} where ${where} order by t.date desc, t.id desc`, ...params);
+    const header = ['Date', 'Merchant', 'Description', 'Amount', 'Category', 'Account', 'Type', 'Trip', 'Notes', 'Tags'];
+    const body = rows.map((t) => [t.date, t.merchant, t.name, (t.amount / 100).toFixed(2), t.category_name ?? '', t.account_name, t.kind, t.trip_name ?? '', t.notes, t.tags].map(csvCell).join(','));
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', 'attachment; filename="finance-pro-transactions.csv"');
     res.send([header.join(','), ...body].join('\n'));
@@ -95,11 +99,12 @@ export function transactionsRouter({ db }: Ctx) {
     if (!get(db, 'select 1 x from accounts where id=? and user_id=?', b.account_id, userId)) throw new HttpError(400, 'Unknown account');
     const merchant = b.merchant || cleanMerchant(b.name);
     let catId = b.category_id ?? null;
-    if (b.category_id === undefined) catId = matchRule(loadRules(db, userId), { name: b.name, merchant })?.category_id ?? null;
+    let source: string | null = b.category_id != null ? 'you' : null;
+    if (b.category_id === undefined) { const sug = makeCategorizer(db, userId)({ name: b.name, merchant, amount: b.amount }); catId = sug.category_id; source = sug.source; }
     const tripId = b.trip_id && get(db, 'select 1 x from trips where id=? and user_id=?', b.trip_id, userId) ? b.trip_id : null;
     const catName = catId ? get<{ name: string }>(db, 'select name from categories where id=?', catId)?.name : null;
-    const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, category_locked, notes, tags, is_manual, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,?,?,1,?,?)`,
-      userId, b.account_id, b.date, b.amount, b.name, merchant, catId, b.category_id != null ? 1 : 0, b.notes ?? '', b.tags ?? '', tripId, tripId ? b.trip_cat ?? guessTripCat(catName) : null);
+    const row = run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, cat_source, category_locked, notes, tags, is_manual, trip_id, trip_cat) values (?,?,?,?,?,?,?,?,?,?,?,1,?,?)`,
+      userId, b.account_id, b.date, b.amount, b.name, merchant, catId, source, b.category_id != null ? 1 : 0, b.notes ?? '', b.tags ?? '', tripId, tripId ? b.trip_cat ?? guessTripCat(catName) : null);
     // Manual accounts track balance from their transactions.
     const acct = get<any>(db, 'select item_id from accounts where id=?', b.account_id);
     if (acct.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount, b.account_id);
@@ -156,14 +161,21 @@ export function transactionsRouter({ db }: Ctx) {
       category_id: z.number().int().nullable().optional(),
     }), req.body);
     const ph = b.ids.map(() => '?').join(',');
-    let n = 0;
+    let n = 0, also = 0;
     tx(db, () => {
-      if (b.action === 'confirm') n = run(db, `update transactions set needs_review=0 where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
-      else if (b.action === 'category') n = run(db, `update transactions set category_id=?, category_locked=1, needs_review=0 where user_id=? and id in (${ph})`, b.category_id ?? null, userId, ...b.ids).changes;
-      else if (b.action === 'delete') n = run(db, `delete from transactions where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
+      if (b.action === 'confirm') n = run(db, `update transactions set needs_review=0, category_locked=case when category_id is not null then 1 else category_locked end, cat_source=case when category_id is not null then 'you' else cat_source end where user_id=? and id in (${ph})`, userId, ...b.ids).changes;
+      else if (b.action === 'category') {
+        n = run(db, `update transactions set category_id=?, cat_source='you', category_locked=1, needs_review=0 where user_id=? and id in (${ph})`, b.category_id ?? null, userId, ...b.ids).changes;
+        if (b.category_id != null) {
+          for (const m of all<{ merchant: string }>(db, `select distinct merchant from transactions where user_id=? and id in (${ph})`, userId, ...b.ids)) {
+            also += run(db, `update transactions set category_id=?, cat_source='learned' where user_id=? and merchant = ? collate nocase and needs_review=1 and category_locked=0`, b.category_id, userId, m.merchant).changes;
+          }
+        }
+      }
+      else if (b.action === 'delete') { forgetExpenseFor(db, b.ids); dropReceipts(db, b.ids); n = run(db, `delete from transactions where user_id=? and id in (${ph})`, userId, ...b.ids).changes; }
       else n = run(db, `update transactions set excluded=? where user_id=? and id in (${ph})`, b.action === 'exclude' ? 1 : 0, userId, ...b.ids).changes;
     });
-    res.json({ changed: n });
+    res.json({ changed: n, also_updated: also });
   });
 
   r.patch('/:id', (req, res) => {
@@ -178,14 +190,16 @@ export function transactionsRouter({ db }: Ctx) {
       excluded: z.boolean().optional(), needs_review: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
     }), req.body);
     if (!t.is_manual && (b.amount !== undefined || b.date !== undefined)) throw new HttpError(400, 'Amount and date of bank transactions are managed by your bank');
+    let also = 0;
     tx(db, () => {
       const catChanged = b.category_id !== undefined;
       const merchChanged = b.merchant !== undefined && b.merchant !== t.merchant;
-      run(db, `update transactions set date=?, amount=?, name=?, merchant=?, category_id=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
+      run(db, `update transactions set date=?, amount=?, name=?, merchant=?, category_id=?, cat_source=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
         b.date ?? t.date, b.amount ?? t.amount, b.name ?? t.name, b.merchant ?? t.merchant,
-        catChanged ? b.category_id : t.category_id, catChanged || merchChanged ? 1 : t.category_locked,
+        catChanged ? b.category_id : t.category_id, catChanged ? 'you' : t.cat_source, catChanged || merchChanged ? 1 : t.category_locked,
         b.notes ?? t.notes, b.tags ?? t.tags, b.excluded === undefined ? t.excluded : b.excluded,
         b.needs_review === undefined ? (catChanged ? 0 : t.needs_review) : b.needs_review, tid);
+      if (b.trip_id !== undefined && b.trip_id !== t.trip_id) forgetExpenseFor(db, [tid]);
       if (b.trip_id !== undefined) {
         const ok = b.trip_id === null || get(db, 'select 1 x from trips where id=? and user_id=?', b.trip_id, userId);
         if (!ok) throw new HttpError(400, 'Unknown trip');
@@ -195,7 +209,12 @@ export function transactionsRouter({ db }: Ctx) {
         const a = get<any>(db, 'select item_id from accounts where id=?', t.account_id);
         if (a.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount - t.amount, t.account_id);
       }
+      if (b.amount !== undefined && b.amount !== t.amount) rescaleExpense(db, tid, Math.abs(b.amount));
       const merchant = b.merchant ?? t.merchant;
+      // Learning: the same merchant waiting in the review inbox follows your choice.
+      if (catChanged && b.category_id != null) {
+        also = run(db, `update transactions set category_id=?, cat_source='learned' where user_id=? and merchant = ? collate nocase and needs_review=1 and category_locked=0 and id != ?`, b.category_id, userId, merchant, tid).changes;
+      }
       if (catChanged && b.apply_to_similar) {
         run(db, 'update transactions set category_id=?, category_locked=1 where user_id=? and merchant=? and id != ?', b.category_id, userId, merchant, tid);
       }
@@ -204,7 +223,7 @@ export function transactionsRouter({ db }: Ctx) {
         if (!exists) run(db, `insert into rules (user_id, field, op, pattern, category_id) values (?,?,?,?,?)`, userId, 'merchant', 'equals', merchant, b.category_id);
       }
     });
-    res.json(get(db, `select ${SELECT} from ${FROM} where t.id=?`, tid));
+    res.json({ ...get<any>(db, `select ${SELECT} from ${FROM} where t.id=?`, tid), also_updated: also });
   });
 
   r.delete('/:id', (req, res) => {
@@ -212,37 +231,104 @@ export function transactionsRouter({ db }: Ctx) {
     const t = get<any>(db, 'select t.*, a.item_id from transactions t join accounts a on a.id=t.account_id where t.id=? and t.user_id=?', tid, userId);
     if (!t) throw new HttpError(404, 'Transaction not found');
     tx(db, () => {
+      forgetExpenseFor(db, [tid]); dropReceipts(db, [tid]);
       run(db, 'delete from transactions where id=?', tid);
       if (t.is_manual && t.item_id == null) run(db, 'update accounts set balance = balance - ? where id=?', t.amount, t.account_id);
     });
     res.json({ ok: true });
   });
 
-  // CSV import: the browser parses the file and sends rows. Duplicates (same account, date, amount, description) are skipped.
+  /** What would Finance Pro pick for this merchant? Used while typing a new expense. */
+  r.get('/suggest', (req, res) => {
+    const userId = uid(req);
+    const q = parse(z.object({ merchant: z.string().trim().min(1).max(120), amount: z.coerce.number().optional() }), req.query);
+    const sug = makeCategorizer(db, userId)({ name: q.merchant, merchant: q.merchant, amount: q.amount ?? -1 });
+    const c = sug.category_id ? get<any>(db, 'select id, name, color, icon from categories where id=?', sug.category_id) : null;
+    res.json({ category_id: sug.category_id, source: sug.source, category: c });
+  });
+
+  /** Sort everything that has no category yet, using your rules, your past choices and the built in word list. */
+  r.post('/auto-categorize', (req, res) => {
+    const userId = uid(req);
+    const b = parse(z.object({ include_other: z.boolean().optional() }), req.body ?? {});
+    const cat = makeCategorizer(db, userId);
+    const other = b.include_other ? get<{ id: number }>(db, `select id from categories where user_id=? and lower(name)='other'`, userId)?.id : undefined;
+    const rows = all<{ id: number; name: string; merchant: string; amount: number; category_id: number | null }>(db,
+      `select id, name, merchant, amount, category_id from transactions where user_id=? and category_locked=0 and (category_id is null${other ? ' or category_id = ?' : ''})`, ...(other ? [userId, other] : [userId]));
+    let changed = 0;
+    tx(db, () => {
+      for (const t of rows) {
+        const s = cat(t);
+        if (s.category_id && s.category_id !== t.category_id) { run(db, 'update transactions set category_id=?, cat_source=? where id=?', s.category_id, s.source, t.id); changed++; }
+      }
+    });
+    res.json({ checked: rows.length, changed });
+  });
+
+  /**
+   * CSV import. The browser parses the file and maps columns, then sends clean rows.
+   * Rows already in Finance Pro (same account, date, amount and description) are skipped, but two identical rows
+   * inside the file are both kept, since two coffees on one day are real.
+   */
   r.post('/import', (req, res) => {
     const userId = uid(req);
     const b = parse(z.object({
-      account_id: z.number().int(),
-      rows: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), name: z.string().min(1).max(160), amount: z.number().int(), category: z.string().optional() })).min(1).max(5000),
+      account_id: z.number().int().nullable().optional(),
+      create_accounts: z.boolean().optional(), create_categories: z.boolean().optional(), skip_income: z.boolean().optional(),
+      rows: z.array(z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), name: z.string().min(1).max(160), amount: z.number().int(),
+        category: z.string().max(60).optional(), account: z.string().max(80).optional(), notes: z.string().max(500).optional(), tags: z.string().max(200).optional(),
+      })).min(1).max(20000),
     }), req.body);
-    const acct = get<any>(db, 'select * from accounts where id=? and user_id=?', b.account_id, userId);
-    if (!acct) throw new HttpError(400, 'Unknown account');
-    const rules = loadRules(db, userId);
-    const cats = new Map(all<{ id: number; name: string }>(db, 'select id, name from categories where user_id=?', userId).map((c) => [c.name.toLowerCase(), c.id]));
-    let imported = 0, skipped = 0, delta = 0;
+    const accounts = all<any>(db, 'select * from accounts where user_id=?', userId);
+    const byName = new Map<string, any>(accounts.map((a) => [a.name.toLowerCase(), a]));
+    const fallback = b.account_id ? accounts.find((a) => a.id === b.account_id) : undefined;
+    if (b.account_id && !fallback) throw new HttpError(400, 'Unknown account');
+    const cats = new Map(all<{ id: number; name: string; kind: string }>(db, 'select id, name, kind from categories where user_id=?', userId).map((c) => [c.name.toLowerCase(), c]));
+    const categorize = makeCategorizer(db, userId);
+    const res2 = { imported: 0, duplicates: 0, skipped: 0, skipped_income: 0, categories_created: 0, accounts_created: 0, categorized: 0, needs_account: 0 };
+    const palette = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#6a4ce2', '#ec4647', '#2aa7c9'];
+    const delta = new Map<number, number>();
+    const seen = new Map<string, number>(), existing = new Map<string, number>();
     tx(db, () => {
       for (const row of b.rows) {
-        if (row.amount === 0) { skipped++; continue; }
-        const dup = get(db, 'select 1 x from transactions where account_id=? and date=? and amount=? and name=?', b.account_id, row.date, row.amount, row.name);
-        if (dup) { skipped++; continue; }
+        if (row.amount === 0) { res2.skipped++; continue; }
+        let acct = row.account ? byName.get(row.account.toLowerCase()) : undefined;
+        if (!acct && row.account && b.create_accounts) {
+          const type = /credit|card|visa|master|amex|american express|discover|sapphire|freedom/i.test(row.account) ? 'credit' : /saving/i.test(row.account) ? 'savings' : 'checking';
+          const made = run(db, `insert into accounts (user_id, name, institution, type, balance, is_manual, sort) values (?,?,?,?,0,1,(select coalesce(max(sort),0)+1 from accounts where user_id=?))`, userId, row.account, 'Imported', type, userId);
+          acct = get<any>(db, 'select * from accounts where id=?', made.id); byName.set(row.account.toLowerCase(), acct); res2.accounts_created++;
+        }
+        acct ??= fallback;
+        if (!acct) { res2.needs_account++; res2.skipped++; continue; }
+
+        const key = `${acct.id}|${row.date}|${row.amount}|${row.name}`;
+        const nth = (seen.get(key) ?? 0) + 1; seen.set(key, nth);
+        // How many of these were already in Finance Pro before this import started.
+        let before = existing.get(key);
+        if (before === undefined) { before = get<{ n: number }>(db, 'select count(*) n from transactions where account_id=? and date=? and amount=? and name=?', acct.id, row.date, row.amount, row.name)?.n ?? 0; existing.set(key, before); }
+        if (nth <= before) { res2.duplicates++; continue; }
+
         const merchant = cleanMerchant(row.name);
-        const catId = (row.category && cats.get(row.category.toLowerCase())) || matchRule(rules, { name: row.name, merchant })?.category_id || null;
-        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, is_manual) values (?,?,?,?,?,?,?,1)`, userId, b.account_id, row.date, row.amount, row.name, merchant, catId);
-        imported++; delta += row.amount;
+        let cat = row.category ? cats.get(row.category.toLowerCase()) : undefined;
+        if (!cat && row.category && b.create_categories) {
+          const kind = row.amount > 0 && acct.type !== 'credit' ? 'income' : 'expense';
+          const made = run(db, 'insert into categories (user_id, name, kind, color, icon, sort) values (?,?,?,?,?,(select coalesce(max(sort),0)+1 from categories where user_id=?))', userId, row.category.slice(0, 40), kind, palette[cats.size % palette.length], 'tag', userId);
+          cat = { id: made.id, name: row.category, kind }; cats.set(row.category.toLowerCase(), cat); res2.categories_created++;
+        }
+        let catId: number | null = cat?.id ?? null, source: string | null = cat ? 'you' : null;
+        if (!catId) { const sug = categorize({ name: row.name, merchant, amount: row.amount }); catId = sug.category_id; source = sug.source; if (catId) res2.categorized++; }
+        const catKind = catId ? [...cats.values()].find((c) => c.id === catId)?.kind : undefined;
+        if (b.skip_income && row.amount > 0 && acct.type !== 'credit' && (catKind === 'income' || (!catKind && !catId))) { res2.skipped_income++; continue; }
+
+        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, cat_source, category_locked, notes, tags, is_manual) values (?,?,?,?,?,?,?,?,?,?,?,1)`,
+          userId, acct.id, row.date, row.amount, row.name, merchant, catId, source, cat ? 1 : 0, row.notes ?? '', (row.tags ?? '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).join(','));
+        res2.imported++;
+        if (acct.item_id == null) delta.set(acct.id, (delta.get(acct.id) ?? 0) + row.amount);
       }
-      if (acct.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', delta, b.account_id);
+      for (const [aid, d] of delta) run(db, 'update accounts set balance = balance + ? where id=?', d, aid);
     });
-    res.json({ imported, skipped });
+    res.json(res2);
   });
 
   return r;

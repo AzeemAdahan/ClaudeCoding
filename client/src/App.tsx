@@ -11,6 +11,8 @@ import { Skeleton, ToastHost } from './components/ui';
 import { Dashboard } from './pages/Dashboard';
 import { Transactions } from './pages/Transactions';
 import { Accounts } from './pages/Accounts';
+import { AccountDetail } from './pages/AccountDetail';
+import { DataPage } from './pages/DataPage';
 import { Budgets } from './pages/Budgets';
 import { Recurring } from './pages/Recurring';
 import { Reports } from './pages/Reports';
@@ -56,6 +58,8 @@ function Gate() {
         <Route path="trips/:id" element={<TripDetailPage />} />
         <Route path="transactions" element={<Transactions />} />
         <Route path="accounts" element={<Accounts />} />
+        <Route path="accounts/:id" element={<AccountDetail />} />
+        <Route path="data" element={<DataPage />} />
         <Route path="budgets" element={<Budgets />} />
         <Route path="recurring" element={<Recurring />} />
         <Route path="reports" element={<Reports />} />

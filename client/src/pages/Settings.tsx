@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload, ScanText } from 'lucide-react';
+import { CalendarDays, Check, Copy, Download, EyeOff, KeyRound, Monitor, Moon, RotateCcw, ShieldCheck, Smartphone, Sun, Trash2, Upload, CloudUpload, ScanText, FileSpreadsheet, BellRing } from 'lucide-react';
 import { api, LOCAL } from '../lib/api';
 import { openScan, setShowIncome, useShowIncome, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
 import { downloadApi, saveFile } from '../lib/files';
+import { FREQ_LABELS, markBackup, reminderICS, setBackupFreq, useBackupStatus, type BackupFreq } from '../lib/backup';
 import { useAccounts, useAction, useApi, useSession } from '../lib/hooks';
 import { Badge, Button, Callout, Card, Field, Input, Modal, PageHeader, SectionTitle, Select, Switch } from '../components/ui';
 
@@ -13,6 +14,7 @@ const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'JPY', 'CHF', 'MXN', 'INR
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const nav = useNavigate();
   const { data: session } = useSession();
   const { data } = useApi<{ counts: { transactions: number; accounts: number; connections: number }; plaid: { configured: boolean; env: string } }>('/settings');
   const theme = useTheme();
@@ -79,12 +81,13 @@ export function SettingsPage() {
         <Card className="anim-up">
           <SectionTitle title="Your data" sub={data ? `${data.counts.transactions.toLocaleString()} transactions across ${data.counts.accounts} accounts` : undefined} />
           <div className="flex flex-wrap gap-2">
-            <Button icon={<Download size={15} />} onClick={() => downloadApi('/transactions/export.csv', 'finance-pro-transactions.csv')}>Transactions (CSV)</Button>
+            <Button icon={<FileSpreadsheet size={15} />} onClick={() => nav('/data')}>Import or export CSV</Button>
             <SaveToPhone />
-            <Button icon={<Download size={15} />} onClick={() => downloadApi('/settings/export', 'finance-pro-backup.json')}>Full backup (JSON)</Button>
+            <Button icon={<Download size={15} />} onClick={async () => { await downloadApi('/settings/export', 'finance-pro-backup.json'); markBackup(); }}>Full backup (JSON)</Button>
             <Button icon={<CalendarDays size={15} />} onClick={() => downloadApi('/recurring/calendar.ics', 'finance-pro-bills.ics')}>Bills for your calendar</Button>
             {!demo && <Restore />}
           </div>
+          <BackupReminder />
           <p className="text-xs text-muted mt-3 leading-relaxed">Everything is yours. Save to my iPhone puts a dated copy in Files, and Restore a backup reads it back from there. The calendar file adds every bill and paycheck as a repeating event.</p>
         </Card>
 
@@ -141,18 +144,16 @@ function Passcode() {
   );
 }
 
-const LAST_BACKUP = 'ledger-last-backup';
 
 /** Saves a dated backup through the iPhone share sheet, where "Save to Files" puts it in iCloud Drive. */
 function SaveToPhone() {
-  const [last, setLast] = useState(() => Number(localStorage.getItem(LAST_BACKUP)) || 0);
+  const { last } = useBackupStatus();
   const save = useAction(async () => {
     const data = await api.get<any>('/settings/export');
     const name = `finance-pro-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const ok = await saveFile(name, JSON.stringify(data), 'application/json');
     if (!ok) return false;
-    localStorage.setItem(LAST_BACKUP, String(Date.now()));
-    setLast(Date.now());
+    markBackup();
     return true;
   });
   const days = last ? Math.floor((Date.now() - last) / 86_400_000) : null;
@@ -162,6 +163,22 @@ function SaveToPhone() {
       <p className="text-xs text-muted mt-2 leading-relaxed">
         Tap it, then choose <b className="font-semibold text-ink">Save to Files</b> and pick iCloud Drive. {days === null ? 'No backup saved from this device yet.' : days === 0 ? 'Last saved today.' : `Last saved ${days} day${days === 1 ? '' : 's'} ago.`}
       </p>
+    </div>
+  );
+}
+
+function BackupReminder() {
+  const { freq, days } = useBackupStatus();
+  const ics = () => saveFile('finance-pro-backup-reminder.ics', reminderICS(freq === 'off' ? 'weekly' : freq), 'text/calendar');
+  return (
+    <div className="mt-4 rounded-2xl border border-line p-4">
+      <div className="flex items-center gap-3">
+        <span className="size-9 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0"><BellRing size={17} /></span>
+        <div className="flex-1 min-w-0"><p className="text-sm font-medium">Backup reminder</p><p className="text-xs text-muted">{days === null ? 'No backup yet.' : days === 0 ? 'Backed up today.' : `Last backup ${days} day${days === 1 ? '' : 's'} ago.`}</p></div>
+        <div className="w-40"><Select compact value={freq} onChange={(e) => setBackupFreq(e.target.value as BackupFreq)} aria-label="Reminder frequency">{(Object.keys(FREQ_LABELS) as BackupFreq[]).map((f) => <option key={f} value={f}>{FREQ_LABELS[f]}</option>)}</Select></div>
+      </div>
+      <p className="text-xs text-muted mt-3 leading-relaxed">Your data lives only on this phone, so a copy in iCloud Drive is your safety net. A web app cannot send alerts while it is closed, so you get a banner on the Plan page when a backup is due. Want iOS to remind you too? Add a repeating event to your calendar.</p>
+      {freq !== 'off' && <Button size="sm" className="mt-3" icon={<CalendarDays size={14} />} onClick={ics}>Add repeating reminder to Calendar</Button>}
     </div>
   );
 }

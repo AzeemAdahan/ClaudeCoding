@@ -233,7 +233,7 @@ test('IOUs net out per person and can be settled', async () => {
 
 test('backup round trip restores everything', async () => {
   const dump = (await api('/settings/export')).json;
-  assert.equal(dump.version, 2);
+  assert.equal(dump.version, 3);
   const counts = () => api('/settings').then((x) => x.json.counts);
   const before = await counts();
 
@@ -396,4 +396,226 @@ test('trips: budget lines, spending, auto filing of captures', async () => {
   assert.equal((await api('/settings/import', { body: { confirm: 'RESTORE', data: bak } })).status, 200);
   assert.equal((await api('/trips')).json.trips.find((x: any) => x.name === 'Lisbon').spent, before);
   assert.equal((await api(`/trips/${(await api('/trips')).json.trips[0].id}`, { method: 'DELETE' })).status, 200);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Category recognition, learning, CSV import, trip splits, card detail, receipts
+// ---------------------------------------------------------------------------------------------
+import { cycleFor, nextDay } from '../src/cards.js';
+import { allocate } from '../src/split.js';
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('recognises restaurants, stores and subscriptions, and learns from your fixes', async () => {
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const cats = (await api('/categories')).json;
+  const idOf = (n: string) => cats.find((c: any) => c.name === n).id;
+  const add = async (name: string, amount = -1200) => (await api('/transactions', { body: { account_id: chk.id, date: day(0), amount, name } })).json;
+
+  const expect: [string, string][] = [
+    ['Blue Bottle Coffee', 'Dining Out'], ['SHAKE SHACK 1234', 'Dining Out'], ['Luigi Pizzeria', 'Dining Out'], ['Uber Eats', 'Dining Out'], ['Whole Foods Market', 'Groceries'],
+    ['TRADER JOE S #552', 'Groceries'], ['Netflix.com', 'Subscriptions'], ['Shell Oil 5744', 'Transportation'], ['Uber Trip', 'Transportation'], ['Delta Air Lines', 'Travel'],
+    ['Marriott Downtown', 'Travel'], ['CVS Pharmacy', 'Health'], ['Home Depot', 'Home & Garden'], ['Amazon Mktp', 'Shopping'], ['Comcast Xfinity', 'Utilities'],
+  ];
+  for (const [name, cat] of expect) {
+    const t = await add(name);
+    assert.equal(t.category_name, cat, `${name} should be ${cat}`);
+    assert.ok(['auto', 'learned'].includes(t.cat_source), `${name} came from ${t.cat_source}`);
+  }
+  assert.equal((await add('Zzyzx Holdings')).category_id, null, 'unknown merchants stay for you to sort');
+  assert.equal((await add('Shake Shack', 900)).category_id, null, 'refunds are never guessed as spending');
+
+  // Your own category names catch their own words
+  const pets = (await api('/categories', { body: { name: 'Pets', kind: 'expense' } })).json;
+  assert.equal((await add('Happy Pet Supply')).category_id, pets.id);
+
+  // A renamed default category still gets the matches
+  await api(`/categories/${idOf('Dining Out')}`, { method: 'PATCH', body: { name: 'Restaurants' } });
+  assert.equal((await add('Chipotle Mexican Grill')).category_name, 'Restaurants');
+  await api(`/categories/${idOf('Dining Out')}`, { method: 'PATCH', body: { name: 'Dining Out' } });
+
+  // Suggest endpoint
+  const sug = (await api('/transactions/suggest?merchant=Peets%20Coffee')).json;
+  assert.equal(sug.category.name, 'Dining Out');
+  assert.equal(sug.source, 'auto');
+
+  // Learning: fix one, the same merchant waiting in the inbox follows, and the next one is learned
+  const a = (await api('/transactions/capture', { body: { text: 'Zorba LLC', merchant: 'Zorba LLC', amount: 12, date: day(3), card: chk.name } })).json;
+  const b = (await api('/transactions/capture', { body: { text: 'Zorba LLC', merchant: 'Zorba LLC', amount: 13, date: day(2), card: chk.name } })).json;
+  assert.ok(a.id && b.id && a.category == null);
+  const fixed = (await api(`/transactions/${a.id}`, { method: 'PATCH', body: { category_id: idOf('Groceries') } })).json;
+  assert.equal(fixed.also_updated, 1);
+  assert.equal((await api(`/transactions?q=Zorba`)).json.items.find((x: any) => x.id === b.id).category_name, 'Groceries');
+  const c = (await api('/transactions/capture', { body: { text: 'Zorba LLC', merchant: 'Zorba LLC', amount: 14, date: day(1), card: chk.name } })).json;
+  assert.equal(c.category, 'Groceries');
+  assert.equal(c.cat_source, 'learned');
+
+  // Confirming a suggestion locks it in, and the bulk "sort everything" action fills the gaps
+  const u = (await api('/transactions', { body: { account_id: chk.id, date: day(0), amount: -700, name: 'Sushi Palace', category_id: null } })).json;
+  assert.equal(u.category_id, null);
+  const r = await api('/transactions/auto-categorize', { body: {} });
+  assert.ok(r.json.changed >= 1);
+  assert.equal((await api('/transactions?q=Sushi%20Palace')).json.items[0].category_name, 'Dining Out');
+  const restore = await api('/categories/restore-defaults', { body: {} });
+  assert.equal(restore.status, 200);
+});
+
+test('CSV import: duplicates, new accounts, new categories and skipping income', async () => {
+  const rows = [
+    { date: day(3), name: 'QWERTY ROASTERS #123', amount: -450, account: 'Sapphire Card', category: 'Coffee Runs' },
+    { date: day(3), name: 'QWERTY ROASTERS #123', amount: -450, account: 'Sapphire Card', category: 'Coffee Runs' },
+    { date: day(2), name: 'PAYROLL ACME', amount: 250000, account: 'Everyday Bank' },
+    { date: day(2), name: 'Rent Payment', amount: -120000, account: 'Everyday Bank', notes: 'march', tags: 'Home, Fixed' },
+  ];
+  const nothing = await api('/transactions/import', { body: { rows } });
+  assert.equal(nothing.json.imported, 0, 'unknown accounts are skipped unless you let them be created');
+  assert.equal(nothing.json.needs_account, 4);
+
+  const first = (await api('/transactions/import', { body: { rows, create_accounts: true, create_categories: true, skip_income: true } })).json;
+  assert.equal(first.imported, 3);
+  assert.equal(first.skipped_income, 1);
+  assert.equal(first.accounts_created, 2);
+  assert.equal(first.categories_created, 1);
+  const list = (await api('/transactions?q=QWERTY')).json;
+  assert.equal(list.items.length, 2, 'two identical coffees in one file are both real');
+  assert.equal(list.items[0].merchant, 'Qwerty Roasters');
+  assert.equal(list.items[0].category_name, 'Coffee Runs');
+  assert.equal((await api('/transactions?q=Rent%20Payment')).json.items[0].category_name, 'Housing');
+  assert.equal((await api('/transactions?q=Rent%20Payment')).json.items[0].tags, 'home,fixed');
+
+  const again = (await api('/transactions/import', { body: { rows, create_accounts: true, create_categories: true, skip_income: true } })).json;
+  assert.equal(again.imported, 0);
+  assert.equal(again.duplicates, 3, 'importing the same file twice adds nothing');
+  const acct = (await api('/accounts')).json.accounts.find((a: any) => a.name === 'Sapphire Card');
+  assert.equal(acct.type, 'credit');
+  assert.equal(acct.balance, -900, 'balances follow the imported rows');
+});
+
+test('trip splitting: shares, who owes whom, settling up and my real cost', async () => {
+  assert.deepEqual([...allocate(10001, [{ id: 1, w: 1 }, { id: 2, w: 1 }, { id: 3, w: 1 }]).values()].sort(), [3333, 3334, 3334]);
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const trip = (await api('/trips', { body: { name: 'Tokyo', start_date: day(5), end_date: day(-5), budget: 100000 } })).json;
+  const dinner = (await api('/transactions', { body: { account_id: chk.id, date: day(1), amount: -9000, name: 'Ichiran Ramen Dinner', trip_id: trip.id, trip_cat: 'Food' } })).json;
+
+  const samRes = await api(`/trips/${trip.id}/people`, { body: { name: 'Jordan' } });
+  assert.equal(samRes.status, 201, samRes.text);
+  const sam = samRes.json.people;
+  assert.equal(sam.length, 2, 'you are added the first time you add someone');
+  assert.equal(sam[0].is_me, 1);
+  await api(`/trips/${trip.id}/people`, { body: { name: 'Alex' } });
+  assert.equal((await api(`/trips/${trip.id}/people`, { body: { name: 'jordan' } })).status, 409);
+  let d = (await api(`/trips/${trip.id}`)).json;
+  const [me, samP, alex] = d.people;
+  assert.equal(d.trip.travelers, 3);
+  assert.equal(d.spent, 9000, 'before splitting, the whole purchase is yours');
+
+  assert.equal((await api(`/trips/${trip.id}/split-tx`, { body: { tx_id: dinner.id, split: { mode: 'exact', people: [{ person_id: me.person_id, value: 1000 }, { person_id: samP.person_id, value: 1000 }] } } })).status, 400, 'exact amounts must add up');
+  assert.equal((await api(`/trips/${trip.id}/split-tx`, { body: { tx_id: dinner.id, split: { mode: 'equal', people: d.people.map((p: any) => ({ person_id: p.person_id })) } } })).status, 200);
+  d = (await api(`/trips/${trip.id}`)).json;
+  assert.equal(d.spent, 3000, 'budget counts only your third');
+  assert.equal(d.people.find((p: any) => p.is_me).net, 6000);
+  assert.equal(d.transactions[0].split, 1);
+
+  // Sam paid for the hotel. It never touched your accounts.
+  const hotel = await api(`/trips/${trip.id}/expenses`, { body: { merchant: 'Shinjuku Hotel', date: day(2), amount: 30000, paid_by: samP.person_id, trip_cat: 'Lodging', split: { mode: 'equal', people: d.people.map((p: any) => ({ person_id: p.person_id })) } } });
+  assert.equal(hotel.status, 201);
+  d = (await api(`/trips/${trip.id}`)).json;
+  assert.equal(d.spent, 13000);
+  assert.equal(d.people.reduce((s: number, p: any) => s + p.net, 0), 0, 'everyone nets to zero');
+  const net = Object.fromEntries(d.people.map((p: any) => [p.name, p.net]));
+  assert.equal(net.Jordan, 17000);
+  assert.equal(net.Alex, -13000);
+  assert.equal(d.settle.reduce((s: number, x: any) => s + x.amount, 0), 17000);
+  assert.ok(d.settle.every((x: any) => x.to === samP.person_id));
+
+  // Alex pays Sam back
+  await api(`/trips/${trip.id}/payments`, { body: { from_person: alex.person_id, to_person: samP.person_id, amount: 13000, date: day(0) } });
+  d = (await api(`/trips/${trip.id}`)).json;
+  assert.equal(d.people.find((p: any) => p.name === 'Alex').net, 0);
+  assert.equal(d.settle.length, 1);
+
+  // Editing the purchase keeps the proportions
+  await api(`/transactions/${dinner.id}`, { method: 'PATCH', body: { amount: -12000 } });
+  d = (await api(`/trips/${trip.id}`)).json;
+  assert.equal(d.expenses.find((e: any) => e.tx_id === dinner.id).shares.map((s: any) => s.amount).join(), '4000,4000,4000');
+
+  // People with expenses cannot be removed; leaving the trip drops the split
+  assert.equal((await api(`/trips/${trip.id}/people/${alex.person_id}`, { method: 'DELETE' })).status, 409);
+  await api('/trips/detach', { body: { ids: [dinner.id] } });
+  d = (await api(`/trips/${trip.id}`)).json;
+  assert.equal(d.expenses.length, 1);
+  assert.equal(d.spent, 10000);
+});
+
+test('card detail: cycles, utilization, due dates and spending breakdown', async () => {
+  assert.deepEqual(cycleFor('2026-03-10', 15), { start: '2026-02-16', end: '2026-03-15' });
+  assert.deepEqual(cycleFor('2026-03-16', 15), { start: '2026-03-16', end: '2026-04-15' });
+  assert.deepEqual(cycleFor('2026-02-20', 31), { start: '2026-02-01', end: '2026-02-28' });
+  assert.deepEqual(cycleFor('2026-01-05', 20), { start: '2025-12-21', end: '2026-01-20' });
+  assert.equal(nextDay('2026-03-10', 5), '2026-04-05');
+  assert.equal(nextDay('2026-03-10', 10), '2026-03-10');
+  assert.equal(nextDay('2026-12-20', 5), '2027-01-05');
+
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const card = (await api('/accounts', { body: { name: 'Gold Card', type: 'credit', balance: 100000, apr: 24, min_payment: 3500, credit_limit: 500000, statement_day: 15, due_day: 8, rewards_rate: 4 } })).json;
+  assert.equal(card.credit_limit, 500000);
+  await api('/transactions', { body: { account_id: card.id, date: day(1), amount: -4500, name: 'Blue Bottle Coffee' } });
+  await api('/transactions', { body: { account_id: card.id, date: day(1), amount: -25000, name: 'Whole Foods' } });
+  await api('/transactions/transfer', { body: { from_account_id: chk.id, to_account_id: card.id, amount: 20000, date: day(0) } });
+
+  const d = (await api(`/accounts/${card.id}/detail?period=month`)).json;
+  assert.ok(d.card);
+  assert.equal(d.card.limit, 500000);
+  assert.equal(d.card.owed, 100000 + 4500 + 25000 - 20000);
+  assert.ok(Math.abs(d.card.utilization - d.card.owed / 500000) < 1e-9);
+  assert.equal(d.card.pay_to_30, Math.max(0, d.card.owed - 150000));
+  assert.equal(d.cycles.length, 6);
+  assert.ok(d.card.next_due >= day(0));
+  assert.ok(d.card.days_to_due >= 0 && d.card.days_to_due < 32);
+  assert.ok(d.card.statement_balance != null);
+  assert.ok(d.card.interest_per_month > 0);
+  assert.equal(d.months.length, 12);
+  assert.ok(d.categories.length >= 1);
+  assert.ok(d.payments.some((p: any) => p.amount === 20000));
+  assert.equal(d.card.rewards_rate, 4);
+  assert.equal((await api('/accounts/999999/detail')).status, 404);
+
+  const ov = (await api('/accounts/cards/overview')).json;
+  const mine = ov.cards.find((c: any) => c.id === card.id);
+  assert.ok(mine && mine.limit === 500000);
+  assert.ok(ov.totals.owed >= mine.owed);
+
+  const plain = (await api(`/accounts/${chk.id}/detail`)).json;
+  assert.equal(plain.card, null);
+  assert.ok(plain.months.length === 12);
+});
+
+test('receipt pictures attach, load, delete and survive a backup', async () => {
+  const chk = (await api('/accounts')).json.accounts.find((a: any) => a.type === 'checking');
+  const t = (await api('/transactions', { body: { account_id: chk.id, date: day(0), amount: -3300, name: 'Receipt Cafe' } })).json;
+  assert.equal((await api(`/receipts/tx/${t.id}`, { body: { data: 'not an image', thumb: PNG } })).status, 400);
+  const up = await api(`/receipts/tx/${t.id}`, { body: { data: PNG, thumb: PNG } });
+  assert.equal(up.status, 201);
+  assert.equal((await api(`/receipts/tx/${t.id}`)).json.length, 1);
+  assert.equal((await api(`/receipts/${up.json.id}`)).json.data, PNG);
+  assert.equal((await api(`/transactions?q=Receipt%20Cafe`)).json.items[0].receipts, 1);
+
+  const bak = (await api('/settings/export')).json;
+  assert.ok(bak.receipts.length >= 1 && bak.trip_people.length >= 3 && bak.trip_expenses.length >= 1);
+  const accts = bak.accounts.find((a: any) => a.name === 'Gold Card');
+  assert.equal(accts.credit_limit, 500000);
+  assert.equal((await api('/settings/import', { body: { confirm: 'RESTORE', data: bak } })).status, 200);
+  const back = (await api(`/transactions?q=Receipt%20Cafe`)).json.items[0];
+  assert.equal(back.receipts, 1);
+  const gold = (await api('/accounts')).json.accounts.find((a: any) => a.name === 'Gold Card');
+  assert.equal(gold.statement_day, 15);
+  const tokyo = (await api('/trips')).json.trips.find((x: any) => x.name === 'Tokyo');
+  const td = (await api(`/trips/${tokyo.id}`)).json;
+  assert.equal(td.people.length, 3);
+  assert.equal(td.expenses.length, 1);
+  assert.equal(td.payments.length, 1);
+  assert.equal(td.spent, 10000);
+
+  await api(`/transactions/${back.id}`, { method: 'DELETE' });
+  assert.equal((await api(`/receipts/${up.json.id}`)).status, 404, 'pictures go with their purchase');
 });

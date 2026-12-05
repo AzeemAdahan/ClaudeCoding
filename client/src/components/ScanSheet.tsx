@@ -5,14 +5,16 @@ import { api, LOCAL } from '../lib/api';
 import { closeScan, toast, useShowIncome, useUi } from '../lib/store';
 import { fmtDate, money } from '../lib/format';
 import { readScreenshot } from '../lib/ocr';
-import { Button, Modal, Textarea, cx } from './ui';
+import { prepareReceipt } from '../lib/images';
+import { Button, Checkbox, Modal, Textarea, cx } from './ui';
 
-interface Result { ok: boolean; id: number; merchant: string; amount: number; date: string; account: string; duplicate?: boolean; trip?: number | null; categorized?: boolean }
+interface Result { ok: boolean; id: number; merchant: string; amount: number; date: string; account: string; duplicate?: boolean; trip?: number | null; categorized?: boolean; category?: string | null }
 interface Job {
-  key: number; name: string; thumb?: string; state: 'reading' | 'sending' | 'done' | 'failed'; progress: number; label: string;
+  key: number; name: string; thumb?: string; file?: File; state: 'reading' | 'sending' | 'done' | 'failed'; progress: number; label: string;
   text?: string; takenAt?: string; results?: Result[]; skipped?: number; removed?: number[]; error?: string; retrying?: boolean;
 }
 let seq = 0;
+const filesRef = { current: new Map<number, File>() };
 
 /** Upload a screenshot of a bank alert or Wallet banner. The text is read on this device, then the transaction is filed for review. */
 export function ScanSheet() {
@@ -24,6 +26,9 @@ export function ScanSheet() {
   const [pasted, setPasted] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const [keep, setKeep] = useState(() => localStorage.getItem('ledger-scan-keep') === '1');
+  const keepRef = useRef(keep);
+  keepRef.current = keep;
 
   const patch = useCallback((key: number, p: Partial<Job>) => setJobs((l) => l.map((j) => (j.key === key ? { ...j, ...p } : j))), []);
   const refresh = () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
@@ -33,12 +38,19 @@ export function ScanSheet() {
     try {
       const r = await api.post<{ items: Result[]; skipped_income: number }>('/transactions/capture-many', { text, taken_at: takenAt, skip_income: !showIncome });
       patch(key, { state: 'done', results: r.items, skipped: r.skipped_income, removed: [] });
+      // One purchase in the picture: keep the picture as its receipt, if you asked for that.
+      const fresh = r.items.filter((x) => !x.duplicate);
+      const file = filesRef.current.get(key);
+      if (keepRef.current && file && fresh.length === 1) {
+        try { await api.post(`/receipts/tx/${fresh[0].id}`, await prepareReceipt(file)); } catch { /* the purchase is filed either way */ }
+      }
       refresh();
     } catch (e) { patch(key, { state: 'failed', error: (e as Error).message, text }); }
   }, [patch, showIncome]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = useCallback((file: File) => {
     const key = ++seq;
+    filesRef.current.set(key, file);
     const takenAt = file.lastModified ? new Date(file.lastModified).toISOString() : undefined;
     setJobs((l) => [{ key, name: file.name || 'Screenshot', thumb: URL.createObjectURL(file), state: 'reading', progress: 0, label: 'Reading the screenshot', takenAt }, ...l]);
     // One at a time keeps a phone responsive
@@ -82,7 +94,8 @@ export function ScanSheet() {
             <Button variant="primary" icon={<Camera size={16} />} onClick={() => input.current?.click()}>Choose from photos</Button>
             <Button icon={<ClipboardPaste size={16} />} onClick={() => setPaste(true)}>Paste text instead</Button>
           </div>
-          <p className="text-xs text-subtle mt-5 leading-relaxed">The reading happens on this device. Your screenshot is never uploaded.{LOCAL ? ' Even the text it contains stays on this iPhone.' : ' Only the text it contains goes to your own Finance Pro server.'}</p>
+          <div className="mt-5 text-left max-w-xs mx-auto"><Checkbox checked={keep} onChange={(v) => { setKeep(v); localStorage.setItem('ledger-scan-keep', v ? '1' : '0'); }} label={<span className="text-[13px]">Keep the screenshot as the receipt <span className="text-muted">(when it holds one purchase)</span></span>} /></div>
+          <p className="text-xs text-subtle mt-4 leading-relaxed">The reading happens on this device. Your screenshot is never uploaded.{LOCAL ? ' Even the text it contains stays on this iPhone.' : ' Only the text it contains goes to your own Finance Pro server.'}</p>
         </div>
       )}
 
@@ -126,7 +139,7 @@ export function ScanSheet() {
                       <li key={r.id + '-' + i} className={cx('flex items-center gap-2 px-3 py-2.5', gone && 'opacity-45')}>
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium truncate">{r.merchant}</p>
-                          <p className="text-xs text-muted truncate">{gone ? 'Removed' : r.duplicate ? 'Already added, skipped' : `${r.account} · ${fmtDate(r.date)}${r.trip ? ' · on your trip' : ''}`}</p>
+                          <p className="text-xs text-muted truncate">{gone ? 'Removed' : r.duplicate ? 'Already added, skipped' : `${r.account} · ${fmtDate(r.date)} · ${r.category ?? 'No category yet'}${r.trip ? ' · on your trip' : ''}`}</p>
                         </div>
                         <span className="num text-sm font-semibold shrink-0">{money(Math.round(r.amount * 100), { sign: true })}</span>
                         {!gone && !r.duplicate && <button onClick={() => undo(j, [r.id])} className="text-muted hover:text-ink p-1.5 -mr-1" aria-label={`Remove ${r.merchant}`}><Undo2 size={15} /></button>}

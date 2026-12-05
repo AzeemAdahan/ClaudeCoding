@@ -1,26 +1,28 @@
 import { downloadApi } from '../lib/files';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ArrowDownToLine, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, ArrowLeftRight, ScanText } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import { fmtDate, fromCents, money, rangeDates, RANGES, relDay, todayISO, toCents } from '../lib/format';
-import { parseCSV, toImportRows } from '../lib/csv';
 import type { Category, Tx, TxList } from '../lib/types';
 import { AccountSelect, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
+import { Receipts } from '../components/Receipts';
 import { Avatar, Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
-import { openQuickAdd, openScan, useShowIncome } from '../lib/store';
+import { openQuickAdd, openScan, toast, useShowIncome } from '../lib/store';
 
 const PAGE = 50;
+const SOURCE_HINT: Record<string, string> = { rule: 'your rule', learned: 'same as last time', auto: 'recognized' };
 type KindFilter = '' | 'expense' | 'income' | 'transfer';
 
 export function Transactions() {
+  const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState(sp.get('q') ?? '');
   const [review, setReview] = useState(sp.get('review') === '1');
   const dq = useDebounced(q);
-  const [account, setAccount] = useState<number | ''>('');
+  const [account, setAccount] = useState<number | ''>(sp.get('account') ? Number(sp.get('account')) : '');
   const [category, setCategory] = useState<string>('');
   const [kind, setKind] = useState<KindFilter>('');
   const [range, setRange] = useState(sp.get('review') === '1' ? 'all' : 'last_90');
@@ -30,13 +32,12 @@ export function Transactions() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState<Tx | null>(null);
   const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [pickBulk, setPickBulk] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { data: cats } = useCategories();
 
   useEffect(() => { if (sp.get('new')) { openQuickAdd(); sp.delete('new'); setSp(sp, { replace: true }); } }, [sp, setSp]);
-  useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); }, [sp]);
+  useEffect(() => { const r = sp.get('review') === '1'; setReview(r); if (r) setRange('all'); if (sp.get('q') != null) setQ(sp.get('q') ?? ''); const ac = sp.get('account'); if (ac) setAccount(Number(ac)); }, [sp]);
   useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, account, category, kind, range, sort, dir, review]);
 
   const showIncome = useShowIncome();
@@ -55,6 +56,8 @@ export function Transactions() {
   }, [data, sort]);
 
   const bulk = useAction((v: { action: string; category_id?: number | null }) => api.post('/transactions/bulk', { ids: [...selected], ...v }), { onSuccess: () => { setSelected(new Set()); setPickBulk(false); setConfirmDelete(false); }, success: 'Updated' });
+  const confirmOne = useAction((id: number) => api.post('/transactions/bulk', { ids: [id], action: 'confirm' }), { success: 'Confirmed. Finance Pro will remember this.' });
+  const autoSort = useAction(() => api.post<{ checked: number; changed: number }>('/transactions/auto-categorize', {}), { onSuccess: (r) => toast.info(r.changed ? `Sorted ${r.changed} of ${r.checked} transactions` : 'Nothing new to sort. These need a category from you.') });
   const confirmAll = useAction(() => api.post('/transactions/bulk', { ids: (data?.items ?? []).map((t) => t.id), action: 'confirm' }), { success: 'Confirmed' });
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const allOnPage = data?.items.length ? data.items.every((t) => selected.has(t.id)) : false;
@@ -66,7 +69,7 @@ export function Transactions() {
       <PageHeader title="Transactions" sub={data ? `${data.total.toLocaleString()} ${filtered ? 'matching' : 'in this period'}` : ' '}
         actions={<>
           <Button size="sm" icon={<ScanText size={15} />} onClick={openScan}>Scan</Button>
-          <Button size="sm" icon={<FileUp size={15} />} onClick={() => setImporting(true)}>Import CSV</Button>
+          <Button size="sm" icon={<FileUp size={15} />} onClick={() => nav('/data')}>Import CSV</Button>
           <Button size="sm" icon={<ArrowDownToLine size={15} />} onClick={() => downloadApi(exportPath, 'finance-pro-transactions.csv')}>Export</Button>
           <Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => openQuickAdd()}>Add</Button>
         </>} />
@@ -94,6 +97,7 @@ export function Transactions() {
             {showIncome && <span>Income <b className="num text-pos font-semibold">{money(data.income, { whole: true })}</b></span>}
             <span>Spending <b className="num text-ink font-semibold">{money(data.spending, { whole: true })}</b></span>
             {showIncome && <span>Net <b className={cx('num font-semibold', data.income - data.spending >= 0 ? 'text-pos' : 'text-neg')}>{money(data.income - data.spending, { sign: true, whole: true })}</b></span>}
+            {category === 'none' && data.total > 0 && <button onClick={() => autoSort.mutate()} className="text-brand font-medium hover:underline disabled:opacity-50" disabled={autoSort.isPending}>{autoSort.isPending ? 'Sorting…' : 'Auto-sort these'}</button>}
             <span className="ml-auto flex items-center gap-1">Sort
               <button className="font-medium text-ink hover:text-brand" onClick={() => { if (sort === 'date') { setSort('amount'); setDir('asc'); } else { setSort('date'); setDir('desc'); } }}>{sort === 'date' ? 'Date' : 'Amount'}</button>
               <button className="text-ink hover:text-brand" aria-label="Toggle sort direction" onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>{dir === 'asc' ? '↑' : '↓'}</button>
@@ -128,10 +132,11 @@ export function Transactions() {
                     <Avatar name={t.merchant} color={t.category_color} size={36} />
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
-                      <p className="text-xs text-muted truncate">{t.account_name}{t.account_mask ? ` ··${t.account_mask}` : ''}{g.date ? '' : ` · ${fmtDate(t.date)}`}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
+                      <p className="text-xs text-muted truncate">{t.account_name}{t.account_mask ? ` ··${t.account_mask}` : ''}{g.date ? '' : ` · ${fmtDate(t.date)}`}<span className="sm:hidden">{t.category_name ? ` · ${t.category_name}` : ' · No category'}</span>{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
                     </div>
                     <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>
                     <span className={cx('num text-sm font-medium w-28 text-right shrink-0', t.kind === 'transfer' ? 'text-muted' : t.amount > 0 && 'text-pos')}>{money(t.amount, { sign: true })}</span>
+                    {review && t.needs_review ? <button onClick={(e) => { e.stopPropagation(); confirmOne.mutate(t.id); }} className="press size-9 -mr-1 rounded-full bg-brand-soft text-brand grid place-items-center shrink-0" aria-label={`Confirm ${t.merchant}`}><Check size={16} /></button> : null}
                   </div>
                 ))}
               </section>
@@ -160,7 +165,6 @@ export function Transactions() {
       <ConfirmModal open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={() => bulk.mutate({ action: 'delete' })} loading={bulk.isPending} danger confirmLabel="Delete" title={`Delete ${selected.size} transactions?`} body="This can't be undone. To keep a transaction but remove it from reports, use Hide instead." />
       <TxDrawer tx={open} onClose={() => setOpen(null)} />
       <TxForm open={adding} onClose={() => setAdding(false)} />
-      <ImportModal open={importing} onClose={() => setImporting(false)} />
     </div>
   );
 }
@@ -193,7 +197,7 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
     merchant: merchant.trim() || tx!.merchant, notes, tags, excluded,
     ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
     ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
-  }), { success: 'Saved', onSuccess: onClose });
+  }), { success: 'Saved', onSuccess: (r: any) => { if (r?.also_updated) toast.info(`Also set ${r.also_updated} more “${r.merchant}” in your review inbox`); onClose(); } });
   const del = useAction(() => api.del(`/transactions/${tx!.id}`), { success: 'Deleted', onSuccess: () => { setConfirm(false); onClose(); } });
 
   if (!tx) return null;
@@ -215,6 +219,9 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
             <button onClick={() => setPicking(true)} className="w-full flex items-center justify-between rounded-xl border border-line px-3 h-11 hover:bg-surface-2 transition-colors">
               <CategoryPill name={shown.name} color={shown.color} icon={shown.icon} /><span className="text-xs text-brand font-medium">Change</span>
             </button>
+            {cat === undefined && tx.category_id && tx.cat_source && tx.cat_source !== 'you' && (
+              <p className="text-xs text-muted mt-1.5">{tx.cat_source === 'rule' ? 'Picked by one of your rules.' : tx.cat_source === 'learned' ? 'Same category you chose for this merchant before.' : 'Recognized from the name. Change it and Finance Pro learns.'}</p>
+            )}
             {cat !== undefined && cat !== null && (
               <div className="mt-3 space-y-2 rounded-xl bg-surface-2 p-3">
                 <Checkbox checked={similar} onChange={setSimilar} label={<span>Apply to all “{merchant || tx.merchant}” transactions</span>} />
@@ -228,6 +235,7 @@ function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
               {tripId !== '' && <Field label="Part of the trip"><Select value={tripCat} onChange={(e) => setTripCat(e.target.value)}>{['Flights', 'Lodging', 'Food', 'Transport', 'Activities', 'Shopping', 'Other'].map((c) => <option key={c}>{c}</option>)}</Select></Field>}
             </div>
           )}
+          <Receipts txId={tx.id} />
           <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Add a note…" /></Field>
           <Field label="Tags" hint="Separate with commas, e.g. vacation, reimbursable"><Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="tax, work" /></Field>
           <div className="flex items-center justify-between rounded-xl border border-line p-3.5">
@@ -276,43 +284,3 @@ function TxForm({ open, onClose }: { open: boolean; onClose: () => void }) {
     </Modal>
   );
 }
-
-/* ---------- CSV import ---------- */
-function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { data: accts } = useAccounts();
-  const [account, setAccount] = useState<number | ''>('');
-  const [table, setTable] = useState<string[][] | null>(null);
-  const [fileName, setFileName] = useState('');
-  const [flip, setFlip] = useState(false);
-  useEffect(() => { if (open) { setTable(null); setFileName(''); setFlip(false); setAccount(''); } }, [open]);
-  useEffect(() => { if (open && account === '' && accts?.accounts.length) setAccount(accts.accounts[0].id); }, [open, account, accts]);
-  const parsed = useMemo(() => (table && table.length > 1 ? toImportRows(table, flip) : null), [table, flip]);
-  const run = useAction(() => api.post<{ imported: number; skipped: number }>('/transactions/import', { account_id: account, rows: parsed!.rows }), { onSuccess: (r) => { onClose(); import('../lib/store').then((m) => m.toast.success(`Imported ${r.imported} transactions${r.skipped ? `, skipped ${r.skipped} duplicates` : ''}`)); } });
-  return (
-    <Modal open={open} onClose={onClose} title="Import from CSV" description="Works with exports from most banks and cards." size="lg"
-      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!parsed?.rows.length || account === ''} loading={run.isPending} onClick={() => run.mutate()}>Import {parsed?.rows.length ?? 0} transactions</Button></>}>
-      <div className="space-y-4">
-        <Field label="Into account"><AccountSelect value={account} onChange={setAccount} /></Field>
-        <label className="block rounded-xl border-2 border-dashed border-line hover:border-brand/50 hover:bg-brand-soft/30 transition-colors p-6 text-center cursor-pointer">
-          <FileUp className="mx-auto text-brand mb-2" size={22} />
-          <p className="text-sm font-medium">{fileName || 'Choose a CSV file'}</p>
-          <p className="text-xs text-muted mt-0.5">Needs a header row with date, description and amount columns.</p>
-          <input type="file" accept=".csv,text/csv" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; setFileName(f.name); setTable(parseCSV(await f.text())); }} />
-        </label>
-        {table && !parsed?.rows.length && <Callout tone="warn">Couldn't find usable rows. Check that the file has a header row with Date, Description and Amount columns.</Callout>}
-        {parsed && parsed.rows.length > 0 && (
-          <>
-            <Checkbox checked={flip} onChange={setFlip} label="Spending shows as positive numbers in this file (flip the sign)" />
-            <div className="rounded-xl border border-line overflow-hidden">
-              <div className="px-3.5 py-2 text-xs text-muted bg-surface-2 border-b border-line">Using columns: date “{parsed.columns.date}”, description “{parsed.columns.description}”, amount “{parsed.columns.amount}”{parsed.skipped ? ` · ${parsed.skipped} unreadable rows will be skipped` : ''}</div>
-              {parsed.rows.slice(0, 5).map((r, i) => (
-                <div key={i} className="flex items-center justify-between gap-3 px-3.5 py-2 text-sm border-b border-line last:border-0"><span className="text-muted num w-24 shrink-0">{fmtDate(r.date, { year: true })}</span><span className="truncate flex-1">{r.name}</span><span className={cx('num font-medium', r.amount > 0 && 'text-pos')}>{money(r.amount, { sign: true })}</span></div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
-  );
-}
-void fromCents; void RANGES;
