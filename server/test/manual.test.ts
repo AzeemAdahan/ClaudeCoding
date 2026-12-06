@@ -432,6 +432,9 @@ test('a repeating transaction adds itself and edits can reach this one, earlier 
   const rep = await api(`/transactions/${c.id}/repeat`, { method: 'PUT', body: { frequency: 'monthly' } });
   assert.equal(rep.status, 200, rep.text);
   assert.equal(rep.json.linked, 2, 'the two earlier payments join the series');
+  const one = (await api(`/transactions?id=${c.id}`)).json;
+  assert.equal(one.items.length, 1);
+  assert.equal(one.items[0].id, c.id);
   const info = (await api(`/transactions/${c.id}/series`)).json;
   assert.equal(info.repeats, true);
   assert.equal(info.before, 2);

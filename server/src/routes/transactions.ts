@@ -18,7 +18,7 @@ import type { Ctx } from '../sync.js';
 const FROM = `transactions t join accounts a on a.id = t.account_id left join categories c on c.id = t.category_id`;
 
 const filterSchema = z.object({
-  q: z.string().optional(), account_id: z.coerce.number().int().optional(), category_id: z.string().optional(),
+  q: z.string().optional(), id: z.coerce.number().int().optional(), account_id: z.coerce.number().int().optional(), category_id: z.string().optional(),
   kind: z.enum(['income', 'expense', 'transfer']).optional(), from: z.string().optional(), to: z.string().optional(),
   min: z.coerce.number().int().optional(), max: z.coerce.number().int().optional(), tag: z.string().optional(),
   sort: z.enum(['date', 'amount', 'merchant']).optional(), dir: z.enum(['asc', 'desc']).optional(),
@@ -33,6 +33,7 @@ function buildWhere(req: Request) {
     where.push(`(t.merchant like ? or t.name like ? or t.notes like ? or t.tags like ?)`);
     const l = `%${f.q.replace(/[%_]/g, '')}%`; params.push(l, l, l, l);
   }
+  if (f.id) { where.push('t.id = ?'); params.push(f.id); }
   if (f.account_id) { where.push('t.account_id = ?'); params.push(f.account_id); }
   if (f.category_id === 'none') where.push('t.category_id is null');
   else if (f.category_id) { where.push('t.category_id = ?'); params.push(Number(f.category_id)); }

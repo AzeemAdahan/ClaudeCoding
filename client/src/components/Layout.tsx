@@ -1,9 +1,9 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Landmark, LayoutGrid, LineChart, LogOut, Monitor, Moon, ChevronLeft, MoreHorizontal, PiggyBank, Plus, Search, Settings, Sun } from 'lucide-react';
+import { ArrowLeftRight, BarChart3, CalendarCheck, Calculator, Eye, EyeOff, Landmark, LayoutGrid, LineChart, LogOut, Monitor, Moon, ChevronLeft, MoreHorizontal, PiggyBank, Plus, Search, Settings, Sparkles, Sun } from 'lucide-react';
 import { api } from '../lib/api';
-import { applyTheme, openPalette, openQuickAdd, openScan, setPrivate, useTheme, usePrivate, useShowIncome, type Theme } from '../lib/store';
+import { applyTheme, openAgent, openPalette, openQuickAdd, openScan, setPrivate, useTheme, usePrivate, useShowIncome, type Theme } from '../lib/store';
 import { useSession } from '../lib/hooks';
 import { BackupHandoffHost, BackupWherePrompt } from './BackupWhere';
 import { cx, IconButton, Skeleton } from './ui';
@@ -11,6 +11,7 @@ import { NAV } from './nav';
 import { QuickAdd } from './QuickAdd';
 import { ScanSheet } from './ScanSheet';
 import { CommandPalette } from './CommandPalette';
+import { AgentSheet } from './AgentSheet';
 
 export { NAV };
 
@@ -64,6 +65,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <div className="px-4 pb-3">
         <button onClick={() => { openQuickAdd(); onNavigate?.(); }} className="press w-full h-11 rounded-full bg-pill text-on-pill text-sm font-medium inline-flex items-center justify-center gap-2 shadow-sm hover:opacity-90"><Plus size={16} />Add transaction</button>
+        <button onClick={() => { openAgent(); onNavigate?.(); }} className="press w-full h-11 mt-2 rounded-full bg-brand-soft text-brand text-sm font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"><Sparkles size={16} />Ask Claude</button>
       </div>
       <nav className="flex-1 px-3 pb-2 overflow-y-auto" aria-label="Main">
         {NAV.map((g) => (
@@ -167,7 +169,7 @@ export function Shell() {
 
       <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between h-14 px-4 bg-bg/80 backdrop-blur-xl" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
         {isRoot ? <div className="flex items-center gap-2"><Logo size={28} /><span className="font-semibold tracking-tight">Finance Pro</span></div> : <BackButton />}
-        <div className="flex items-center gap-0.5"><PrivacyToggle /><IconButton label="Search" onClick={openPalette}><Search size={19} /></IconButton></div>
+        <div className="flex items-center gap-0.5"><button onClick={openAgent} aria-label="Ask Claude" className="press h-9 px-3 mr-1 rounded-full bg-brand-soft text-brand text-sm font-semibold inline-flex items-center gap-1.5"><Sparkles size={15} />Claude</button><PrivacyToggle /><IconButton label="Search" onClick={openPalette}><Search size={19} /></IconButton></div>
       </header>
 
       <main className="lg:pl-64 pb-36 lg:pb-0">
@@ -182,6 +184,7 @@ export function Shell() {
       <QuickAdd />
       <ScanSheet />
       <CommandPalette />
+      <AgentSheet />
     </div>
   );
 }

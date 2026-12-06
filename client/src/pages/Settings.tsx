@@ -6,6 +6,8 @@ import { api, LOCAL } from '../lib/api';
 import { openScan, setShowIncome, useShowIncome, ACCENTS, applyAccent, applyTheme, setPrivate, toast, useAccent, usePrivate, useTheme, type Theme } from '../lib/store';
 import { setCurrency } from '../lib/format';
 import { downloadApi, saveFile } from '../lib/files';
+import { AgentKeyForm } from '../components/AgentSheet';
+import { useAgentSettings } from '../lib/agent';
 import { BackupWhereSettings } from '../components/BackupWhere';
 import { backupNow, useBackupTarget } from '../lib/backupTarget';
 import { FREQ_LABELS, markBackup, reminderICS, setBackupFreq, useBackupStatus, type BackupFreq } from '../lib/backup';
@@ -68,6 +70,8 @@ export function SettingsPage() {
             <Switch checked={priv} onChange={setPrivate} label="Privacy mode" />
           </div>
         </Card>
+
+        <ClaudeCard />
 
         <Card className="anim-up">
           <SectionTitle title="What to track" />
@@ -344,6 +348,16 @@ function CaptureCard() {
           </section>
         </div>
       </Modal>
+    </Card>
+  );
+}
+
+function ClaudeCard() {
+  const { key } = useAgentSettings();
+  return (
+    <Card className="anim-up">
+      <SectionTitle title="Claude assistant" sub={key ? 'On. Tap Claude at the top of any screen.' : 'Add things, edit them and ask questions by typing what you want'} />
+      <AgentKeyForm />
     </Card>
   );
 }
