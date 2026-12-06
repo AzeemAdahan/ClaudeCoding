@@ -6,8 +6,9 @@ import { ZodError } from 'zod';
 import type { Config } from './config.js';
 import type { DB } from './db.js';
 import { createPlaidClient, type PlaidClient } from './plaid.js';
-import { authRouter, csrfGuard, requireUser, sessionMiddleware } from './auth.js';
-import { HttpError } from './util.js';
+import { authRouter, csrfGuard, requireUser, sessionMiddleware, uid } from './auth.js';
+import { HttpError, today } from './util.js';
+import { postDueRecurring } from './recurring.js';
 import type { Ctx } from './sync.js';
 import { accountsRouter } from './routes/accounts.js';
 import { transactionsRouter } from './routes/transactions.js';
@@ -59,6 +60,13 @@ export function createApp(db: DB, config: Config, plaid: PlaidClient = createPla
 
   const authed = express.Router();
   authed.use(requireUser);
+  // Repeating transactions that came due since the app was last open get added once a day, before anything is read.
+  const postedOn = new Map<number, string>();
+  authed.use((req, _res, next) => {
+    const u = uid(req), d = today();
+    if (postedOn.get(u) !== d) { postedOn.set(u, d); try { postDueRecurring(db, u); } catch { /* the next request tries again tomorrow */ } }
+    next();
+  });
   authed.use('/accounts', accountsRouter(ctx));
   authed.use('/transactions', transactionsRouter(ctx));
   authed.use('/categories', categoriesRouter(ctx));

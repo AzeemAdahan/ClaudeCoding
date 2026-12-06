@@ -1,6 +1,6 @@
 import { all, get, run, tx, type DB } from './db.js';
-import { addDays, addMonths, diffDays, today } from './util.js';
-import { merchantKey } from './categories.js';
+import { HttpError, addDays, addMonths, diffDays, today } from './util.js';
+import { cleanMerchant, merchantKey } from './categories.js';
 
 export type Frequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
 
@@ -126,7 +126,7 @@ export function detectRecurring(db: DB, userId: number): number {
 
 /** After new transactions land: record payments, roll due dates forward, pick up price changes. */
 export function refreshRecurring(db: DB, userId: number) {
-  const items = all<any>(db, `select * from recurring where user_id=? and status in ('active','paused') and match_pattern is not null`, userId);
+  const items = all<any>(db, `select * from recurring where user_id=? and status in ('active','paused') and match_pattern is not null and auto_post=0`, userId);
   if (!items.length) return;
   const since = addDays(today(), -400);
   const txs = all<{ date: string; amount: number; merchant: string }>(db,
@@ -185,3 +185,73 @@ export function recurringTotals(db: DB, userId: number) {
 }
 
 export const _get = get;
+
+/** Past transactions from the same merchant, same card and same direction join the series so edits can reach them. */
+function linkHistory(db: DB, userId: number, recurringId: number, pattern: string | null, accountId: number | null, sign: 1 | -1): number {
+  if (!pattern) return 0;
+  const rows = all<{ id: number; merchant: string }>(db,
+    `select id, merchant from transactions where user_id=? and recurring_id is null and date >= ? and ${sign < 0 ? 'amount < 0' : 'amount > 0'}${accountId ? ' and account_id = ' + Number(accountId) : ''}`, userId, addDays(today(), -900));
+  let n = 0;
+  for (const r of rows) if (merchantKey(r.merchant) === pattern) { run(db, 'update transactions set recurring_id=? where id=?', recurringId, r.id); n++; }
+  return n;
+}
+
+/** Tie earlier payments of an existing bill to it, matching merchant, card and direction. */
+export function linkSeries(db: DB, userId: number, recurringId: number): number {
+  const rc = get<any>(db, 'select * from recurring where id=? and user_id=?', recurringId, userId);
+  if (!rc) return 0;
+  return linkHistory(db, userId, recurringId, rc.match_pattern ?? (merchantKey(rc.name) || null), rc.account_id, rc.amount > 0 ? 1 : -1);
+}
+
+/** Make a transaction the start of a repeating series, or change how an existing series repeats. */
+export function startSeries(db: DB, userId: number, t: any, freq: Frequency): { recurring_id: number; linked: number; next_due: string } {
+  const acct = get<any>(db, 'select * from accounts where id=? and user_id=?', t.account_id, userId);
+  if (!acct || acct.item_id != null) throw new HttpError(400, 'Repeating transactions are for cards and accounts you track by hand');
+  const pattern = merchantKey(t.merchant) || null;
+  const sign: 1 | -1 = t.amount > 0 ? 1 : -1;
+  const latest = (rid: number) => get<{ d: string }>(db, 'select max(date) d from transactions where recurring_id=? and user_id=?', rid, userId)?.d ?? t.date;
+  let rid: number | null = null;
+  const own = t.recurring_id ? get<any>(db, 'select * from recurring where id=? and user_id=?', t.recurring_id, userId) : null;
+  if (own) rid = own.id;
+  else if (pattern) {
+    const same = get<any>(db, `select * from recurring where user_id=? and match_pattern=? and status != 'dismissed' and ${sign < 0 ? 'amount < 0' : 'amount > 0'} order by id limit 1`, userId, pattern);
+    if (same) rid = same.id;
+  }
+  const last = rid ? latest(rid) > t.date ? latest(rid) : t.date : t.date;
+  const next = nextOnOrAfter(advance(last, freq), freq, today());
+  let linked = 0;
+  tx(db, () => {
+    if (rid) run(db, `update recurring set frequency=?, next_due=?, last_paid=?, status='active', auto_post=1, account_id=coalesce(account_id, ?) where id=?`, freq, next, last, t.account_id, rid);
+    else {
+      const catName = t.category_id ? get<{ name: string }>(db, 'select name from categories where id=?', t.category_id)?.name : null;
+      const kind = t.amount > 0 ? 'income' : SUBSCRIPTION_RE.test(t.merchant) || catName === 'Subscriptions' ? 'subscription' : 'bill';
+      rid = run(db, `insert into recurring (user_id, name, kind, amount, frequency, next_due, last_paid, category_id, account_id, match_pattern, status, auto_detected, auto_post)
+        values (?,?,?,?,?,?,?,?,?,?,'active',0,1)`, userId, t.merchant, kind, t.amount, freq, next, last, t.category_id ?? null, t.account_id, pattern).id;
+    }
+    run(db, 'update transactions set recurring_id=? where id=?', rid, t.id);
+    linked = linkHistory(db, userId, rid!, pattern, t.account_id, sign);
+  });
+  return { recurring_id: rid!, linked, next_due: next };
+}
+
+/** Add the transactions of repeating series that have come due. Runs when the app opens, so a missed month still shows up. */
+export function postDueRecurring(db: DB, userId: number): number {
+  const now = today();
+  const items = all<any>(db, `select * from recurring where user_id=? and auto_post=1 and status='active' and next_due <= ?`, userId, now);
+  let posted = 0;
+  tx(db, () => {
+    for (const it of items) {
+      const acct = it.account_id ? get<any>(db, 'select * from accounts where id=? and user_id=?', it.account_id, userId) : null;
+      if (!acct || acct.item_id != null) continue;
+      let d = it.next_due as string, last = it.last_paid as string | null, guard = 0;
+      while (d <= now && guard++ < 36) {
+        run(db, `insert into transactions (user_id, account_id, date, amount, name, merchant, category_id, cat_source, category_locked, notes, is_manual, recurring_id) values (?,?,?,?,?,?,?,?,?,?,1,?)`,
+          userId, acct.id, d, it.amount, it.name, cleanMerchant(it.name), it.category_id, it.category_id ? 'you' : null, it.category_id ? 1 : 0, it.notes ?? '', it.id);
+        run(db, 'update accounts set balance = balance + ? where id=?', it.amount, acct.id);
+        last = d; d = advance(d, it.frequency as Frequency); posted++;
+      }
+      run(db, 'update recurring set next_due=?, last_paid=? where id=?', d, last, it.id);
+    }
+  });
+  return posted;
+}

@@ -7,7 +7,7 @@ import { useAccounts, useAction, useRecurring, useUpcoming } from '../lib/hooks'
 import { dueIn, fmtD, fmtDate, FREQ_LABEL, fromCents, money, parseISO, toCents, todayISO, addDaysISO, daysBetween } from '../lib/format';
 import type { Frequency, Recurring as R } from '../lib/types';
 import { AccountSelect, CategorySelect, Tabs } from '../components/shared';
-import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Textarea, cx } from '../components/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Menu, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, cx } from '../components/ui';
 
 type Tab = 'upcoming' | 'subscriptions' | 'bills' | 'income' | 'inactive';
 
@@ -165,14 +165,14 @@ function RecurringModal({ target, onClose }: { target: R | 'new' | null; onClose
   const { data: accts } = useAccounts();
   const [name, setName] = useState(''); const [kind, setKind] = useState<R['kind']>('bill'); const [amount, setAmount] = useState('');
   const [freq, setFreq] = useState<Frequency>('monthly'); const [due, setDue] = useState(todayISO()); const [cat, setCat] = useState<number | null>(null);
-  const [acct, setAcct] = useState<number | ''>(''); const [url, setUrl] = useState(''); const [notes, setNotes] = useState('');
+  const [acct, setAcct] = useState<number | ''>(''); const [url, setUrl] = useState(''); const [notes, setNotes] = useState(''); const [auto, setAuto] = useState(false);
   useEffect(() => {
     if (!target) return;
-    if (item) { setName(item.name); setKind(item.kind); setAmount(fromCents(Math.abs(item.amount))); setFreq(item.frequency); setDue(item.next_due); setCat(item.category_id); setAcct(item.account_id ?? ''); setUrl(item.url ?? ''); setNotes(item.notes); }
-    else { setName(''); setKind('bill'); setAmount(''); setFreq('monthly'); setDue(addDaysISO(todayISO(), 7)); setCat(null); setAcct(''); setUrl(''); setNotes(''); }
+    if (item) { setName(item.name); setKind(item.kind); setAmount(fromCents(Math.abs(item.amount))); setFreq(item.frequency); setDue(item.next_due); setCat(item.category_id); setAcct(item.account_id ?? ''); setUrl(item.url ?? ''); setNotes(item.notes); setAuto(Boolean(item.auto_post)); }
+    else { setName(''); setKind('bill'); setAmount(''); setFreq('monthly'); setDue(addDaysISO(todayISO(), 7)); setCat(null); setAcct(''); setUrl(''); setNotes(''); setAuto(false); }
   }, [target]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useAction(() => {
-    const body = { name: name.trim(), kind, amount: Math.abs(toCents(amount)), frequency: freq, next_due: due, category_id: cat, account_id: acct === '' ? null : acct, url: url.trim() || null, notes };
+    const body = { name: name.trim(), kind, amount: Math.abs(toCents(amount)), frequency: freq, next_due: due, category_id: cat, account_id: acct === '' ? null : acct, url: url.trim() || null, notes, auto_post: auto };
     return item ? api.patch(`/recurring/${item.id}`, body) : api.post('/recurring', body);
   }, { success: 'Saved', onSuccess: onClose });
   void accts;
@@ -191,6 +191,10 @@ function RecurringModal({ target, onClose }: { target: R | 'new' | null; onClose
           <Field label="Category"><CategorySelect value={cat} onChange={setCat} noneLabel="None" /></Field>
         </div>
         <Field label="Paid from"><AccountSelect allowAll allLabel="Not specified" value={acct} onChange={setAcct} /></Field>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-line p-3.5">
+          <div><p className="text-sm font-medium">Add it to my transactions</p><p className="text-xs text-muted">On each due date the payment is added for you, so you never type it in. Edits can reach this one, earlier ones or later ones.</p></div>
+          <Switch checked={auto} onChange={setAuto} label="Add it to my transactions" />
+        </div>
         <Field label="Manage link" hint="Where you'd go to change or cancel it."><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={200} /></Field>
         <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} /></Field>
       </div>

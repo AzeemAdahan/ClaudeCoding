@@ -12,6 +12,7 @@ import { cleanMerchant } from '../categories.js';
 import { makeCategorizer } from '../recognize.js';
 import { forgetExpenseFor, rescaleExpense } from '../split.js';
 import { trashTransactions, restoreTransactions } from '../trash.js';
+import { startSeries, type Frequency } from '../recurring.js';
 import type { Ctx } from '../sync.js';
 
 const FROM = `transactions t join accounts a on a.id = t.account_id left join categories c on c.id = t.category_id`;
@@ -50,7 +51,8 @@ function buildWhere(req: Request) {
 
 const SELECT = `t.id, t.account_id, t.date, t.amount, t.name, t.merchant, t.category_id, t.notes, t.tags, t.pending, t.is_manual, t.excluded, t.category_locked, t.needs_review, t.trip_id, t.trip_cat, t.cat_source,
   (select count(*) from receipts rc where rc.tx_id = t.id) receipts, (select count(*) from trip_expenses te where te.tx_id = t.id) split,
-  c.name category_name, c.color category_color, c.icon category_icon, ${KIND} kind, a.name account_name, a.mask account_mask`;
+  c.name category_name, c.color category_color, c.icon category_icon, ${KIND} kind, a.name account_name, a.mask account_mask,
+  t.recurring_id, (select frequency from recurring rr where rr.id = t.recurring_id) repeat_freq, (select status from recurring rr where rr.id = t.recurring_id) repeat_status`;
 
 const csvCell = (v: unknown) => {
   const s = String(v ?? '');
@@ -188,6 +190,7 @@ export function transactionsRouter({ db }: Ctx) {
       name: z.string().trim().min(1).max(120), merchant: z.string().trim().max(80).optional(),
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
       trip_id: z.number().int().nullable().optional(), trip_cat: z.string().max(30).nullable().optional(),
+      repeat: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']).optional(),
     }), req.body);
     if (!get(db, 'select 1 x from accounts where id=? and user_id=?', b.account_id, userId)) throw new HttpError(400, 'Unknown account');
     const merchant = b.merchant || cleanMerchant(b.name);
@@ -201,6 +204,7 @@ export function transactionsRouter({ db }: Ctx) {
     // Manual accounts track balance from their transactions.
     const acct = get<any>(db, 'select item_id from accounts where id=?', b.account_id);
     if (acct.item_id == null) run(db, 'update accounts set balance = balance + ? where id=?', b.amount, b.account_id);
+    if (b.repeat) startSeries(db, userId, get<any>(db, 'select * from transactions where id=?', row.id), b.repeat);
     res.status(201).json(get(db, `select ${SELECT} from ${FROM} where t.id=?`, row.id));
   });
 
@@ -289,11 +293,13 @@ export function transactionsRouter({ db }: Ctx) {
       category_id: z.number().int().nullable().optional(), notes: z.string().max(500).optional(), tags: tagStr.optional(),
       trip_id: z.number().int().nullable().optional(), trip_cat: z.string().max(30).nullable().optional(),
       excluded: z.boolean().optional(), needs_review: z.boolean().optional(), apply_to_similar: z.boolean().optional(), create_rule: z.boolean().optional(),
+      scope: z.enum(['this', 'previous', 'future', 'all']).optional(),
     }), req.body);
     if (!t.is_manual && (b.amount !== undefined || b.date !== undefined || b.account_id !== undefined)) throw new HttpError(400, 'Amount, date and account of bank transactions are managed by your bank');
     if (b.account_id !== undefined && b.account_id !== t.account_id && !get(db, 'select 1 x from accounts where id=? and user_id=?', b.account_id, userId)) throw new HttpError(400, 'Unknown account');
-    let also = 0;
-    tx(db, () => {
+    /** Apply one set of changes to one transaction. Returns how many review-inbox look-alikes followed a category change. */
+    const applyOne = (t: any, b: any, tid: number): number => {
+      let also = 0;
       const catChanged = b.category_id !== undefined;
       const merchChanged = b.merchant !== undefined && b.merchant !== t.merchant;
       run(db, `update transactions set account_id=?, date=?, amount=?, name=?, merchant=?, category_id=?, cat_source=?, category_locked=?, notes=?, tags=?, excluded=?, needs_review=? where id=?`,
@@ -332,8 +338,64 @@ export function transactionsRouter({ db }: Ctx) {
         const exists = get(db, `select 1 x from rules where user_id=? and field='merchant' and op='equals' and lower(pattern)=lower(?)`, userId, merchant);
         if (!exists) run(db, `insert into rules (user_id, field, op, pattern, category_id) values (?,?,?,?,?)`, userId, 'merchant', 'equals', merchant, b.category_id);
       }
+      return also;
+    };
+    let also = 0;
+    tx(db, () => {
+      also = applyOne(t, b, tid);
+      if ((b.scope ?? 'this') !== 'this' && t.recurring_id) {
+        const series = all<any>(db, 'select * from transactions where user_id=? and recurring_id=? and id != ? order by date', userId, t.recurring_id, tid);
+        const hit = series.filter((o) => b.scope === 'all' || (b.scope === 'previous' ? o.date < t.date : o.date > t.date));
+        // Only what you actually changed travels to the others, so a different amount last spring stays different unless you changed the amount.
+        const diff: Record<string, unknown> = {};
+        const bb = b as Record<string, any>;
+        for (const k of ['merchant', 'name', 'category_id', 'notes', 'tags', 'amount', 'account_id', 'excluded']) if (bb[k] !== undefined && (k === 'excluded' ? Number(bb[k]) !== t[k] : bb[k] !== t[k])) diff[k] = bb[k];
+        for (const o of hit) {
+          const bo = { ...diff } as Record<string, unknown>;
+          if (!o.is_manual) { delete bo.amount; delete bo.account_id; }
+          if (Object.keys(bo).length) applyOne(o, bo, o.id);
+        }
+        // Future ones come from the series itself, so it learns the change too.
+        if (b.scope !== 'previous') {
+          const rc = get<any>(db, 'select * from recurring where id=? and user_id=?', t.recurring_id, userId);
+          if (rc) {
+            const amt = (diff.amount as number | undefined) ?? rc.amount;
+            const later = series.some((o) => o.date > t.date);
+            run(db, 'update recurring set name=?, amount=?, prev_amount=?, category_id=?, account_id=? where id=?',
+              (diff.merchant as string | undefined) ?? rc.name, amt, amt !== rc.amount ? rc.amount : rc.prev_amount,
+              diff.category_id === undefined ? rc.category_id : (diff.category_id as number | null), (diff.account_id as number | undefined) ?? rc.account_id, rc.id);
+            // Moved the latest one to another day? Later ones follow from there.
+            if (b.date !== undefined && b.date !== t.date && !later) run(db, 'update recurring set next_due=?, last_paid=? where id=?', advance(b.date, rc.frequency as Frequency), b.date, rc.id);
+          }
+        }
+      }
     });
     res.json({ ...get<any>(db, `select ${SELECT} from ${FROM} where t.id=?`, tid), also_updated: also });
+  });
+
+  /** How a transaction repeats, and how many others sit on each side of it. Feeds the "which ones?" question. */
+  r.get('/:id/series', (req, res) => {
+    const userId = uid(req), tid = id(req.params.id);
+    const t = get<any>(db, 'select id, date, recurring_id from transactions where id=? and user_id=?', tid, userId);
+    if (!t) throw new HttpError(404, 'Transaction not found');
+    const rc = t.recurring_id ? get<any>(db, 'select id, frequency, status, next_due from recurring where id=? and user_id=?', t.recurring_id, userId) : null;
+    if (!rc) return res.json({ repeats: false });
+    const n = (cond: string) => get<{ n: number }>(db, `select count(*) n from transactions where user_id=? and recurring_id=? and id != ? and ${cond}`, userId, rc.id, tid, ...(cond.includes('?') ? [t.date] : []))?.n ?? 0;
+    res.json({ repeats: true, recurring_id: rc.id, frequency: rc.frequency, status: rc.status, next_due: rc.next_due, before: n('date < ?'), after: n('date > ?'), same_day: n('date = ?') });
+  });
+
+  /** Make a transaction repeat (or stop it repeating). Later ones are added for you on their due date. */
+  r.put('/:id/repeat', (req, res) => {
+    const userId = uid(req), tid = id(req.params.id);
+    const t = get<any>(db, 'select * from transactions where id=? and user_id=?', tid, userId);
+    if (!t) throw new HttpError(404, 'Transaction not found');
+    const b = parse(z.object({ frequency: z.enum(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']).nullable() }), req.body);
+    if (b.frequency === null) {
+      if (t.recurring_id) run(db, `update recurring set status='cancelled' where id=? and user_id=?`, t.recurring_id, userId);
+      return res.json({ ok: true, stopped: true });
+    }
+    const out = startSeries(db, userId, t, b.frequency);
+    res.json({ ok: true, ...out });
   });
 
   r.delete('/:id', (req, res) => {

@@ -202,7 +202,7 @@ test('plan: habits, streaks, goal contributions and bills', async () => {
   assert.ok(flat.find((i: any) => i.title === 'Check balances'));
 
   // Check yesterday and the day before, then today: three-day streak
-  for (const x of flat.filter((i: any) => i.period === 'daily')) await api('/plan/check', { body: { item_id: x.id, date: today, done: true } });
+  for (const x of flat.filter((i: any) => i.period === 'daily' || i.day != null)) await api('/plan/check', { body: { item_id: x.id, date: today, done: true } });
   plan = (await api('/plan?date=' + today)).json;
   assert.ok(plan.streak >= 1);
   assert.ok(plan.stats.done >= 1);
@@ -419,6 +419,88 @@ test('a scanned transaction can be moved to the right card afterwards', async ()
   assert.equal(p.status, 200, p.text);
   assert.equal(await bal(it.account_id), b1 + 2100, 'the first card gets its money back');
   assert.equal(await bal(other.id), b2 - 2500, 'the right card takes the new amount');
+});
+
+test('a repeating transaction adds itself and edits can reach this one, earlier ones, later ones or all', async () => {
+  const acct = (await api('/accounts')).json.accounts.find((x: any) => !x.item_id && x.type === 'checking');
+  const bal = async () => (await api('/accounts')).json.accounts.find((x: any) => x.id === acct.id).balance;
+  const post = (date: string, amount: number) => api('/transactions', { body: { account_id: acct.id, date, amount, name: 'Zenith Auto Insurance' } });
+  // Three earlier months of the same payment, then mark the latest as repeating
+  const a = (await post(monthsAgo(3, 12), -14000)).json, b = (await post(monthsAgo(2, 12), -14000)).json;
+  const c = (await post(monthsAgo(1, 12), -14000)).json;
+  const before = await bal();
+  const rep = await api(`/transactions/${c.id}/repeat`, { method: 'PUT', body: { frequency: 'monthly' } });
+  assert.equal(rep.status, 200, rep.text);
+  assert.equal(rep.json.linked, 2, 'the two earlier payments join the series');
+  const info = (await api(`/transactions/${c.id}/series`)).json;
+  assert.equal(info.repeats, true);
+  assert.equal(info.before, 2);
+  assert.equal(info.after, 0);
+  assert.equal((await bal()), before, 'repeating does not add anything yet');
+
+  // The next due date is in the future, so nothing was posted. Pull it back so the series is due.
+  const lateDate = monthsAgo(0, 1);
+  const { DatabaseSync } = await import('node:sqlite');
+  void DatabaseSync;
+  const due = await api('/recurring');
+  const item = due.json.items.find((x: any) => x.name === 'Zenith Auto Insurance');
+  assert.ok(item, 'it shows with your bills');
+  assert.equal(item.auto_post, 1);
+  const p = await api(`/recurring/${item.id}`, { method: 'PATCH', body: { next_due: monthsAgo(0, 1) } });
+  assert.equal(p.status, 200, p.text);
+  // Two months go by without opening the app: both missed payments are added, on their own dates
+  await api(`/recurring/${item.id}`, { method: 'PATCH', body: { next_due: monthsAgo(0, 1) } });
+  const balBefore = await bal();
+  const posted = await api('/recurring/post-due', { method: 'POST', body: {} });
+  assert.equal(posted.json.posted, 1, 'this month\'s payment came due');
+  assert.equal(await bal(), balBefore - 14000, 'and the card balance followed');
+  const again = await api('/recurring/post-due', { method: 'POST', body: {} });
+  assert.equal(again.json.posted, 0, 'never added twice');
+  const list1 = (await api('/transactions?limit=200&q=Zenith')).json.items;
+  assert.equal(list1.length, 4);
+  const added = list1.find((x: any) => x.date === monthsAgo(0, 1));
+  assert.ok(added && added.recurring_id === item.id, 'the new one belongs to the series');
+  const info2 = (await api(`/transactions/${c.id}/series`)).json;
+  assert.equal(info2.after, 1);
+  void p;
+
+  // Edit only this one
+  let r = await api(`/transactions/${b.id}`, { method: 'PATCH', body: { amount: -15000, scope: 'this' } });
+  assert.equal(r.status, 200, r.text);
+  let amounts = async () => (await api('/transactions?limit=200&q=Zenith')).json.items.map((x: any) => x.amount).sort((x: number, y: number) => x - y);
+  assert.deepEqual(await amounts(), [-15000, -14000, -14000, -14000]);
+
+  // Edit this and earlier: the first month becomes 12500, the latest stays
+  r = await api(`/transactions/${b.id}`, { method: 'PATCH', body: { amount: -12500, scope: 'previous' } });
+  assert.equal(r.status, 200, r.text);
+  const byId = async (id: number) => (await api(`/transactions/${id}/series`)).json;
+  const get1 = async () => Object.fromEntries((await api('/transactions?limit=200&q=Zenith')).json.items.map((x: any) => [x.id, x.amount]));
+  let m = await get1();
+  assert.equal(m[a.id], -12500); assert.equal(m[b.id], -12500); assert.equal(m[c.id], -14000, 'later one untouched');
+  void byId;
+
+  // Edit this and later: the template changes too
+  r = await api(`/transactions/${b.id}`, { method: 'PATCH', body: { category_id: null, notes: 'renewed', scope: 'future' } });
+  assert.equal(r.status, 200, r.text);
+  m = await get1();
+  const notes = Object.fromEntries((await api('/transactions?limit=200&q=Zenith')).json.items.map((x: any) => [x.id, x.notes]));
+  assert.equal(notes[c.id], 'renewed'); assert.equal(notes[b.id], 'renewed'); assert.notEqual(notes[a.id], 'renewed', 'earlier one left alone');
+
+  // Edit all: amounts that differ stay unless the amount itself was changed
+  r = await api(`/transactions/${c.id}`, { method: 'PATCH', body: { amount: -16000, scope: 'all' } });
+  assert.equal(r.status, 200, r.text);
+  m = await get1();
+  assert.deepEqual([m[a.id], m[b.id], m[c.id]], [-16000, -16000, -16000]);
+  const added2 = (await api('/transactions?limit=200&q=Zenith')).json.items.find((x: any) => x.id === added.id);
+  assert.equal(added2.amount, -16000, 'later ones follow an edit to all');
+  const tpl = (await api('/recurring')).json.items.find((x: any) => x.name === 'Zenith Auto Insurance');
+  assert.equal(tpl.amount, -16000, 'what gets added next time follows');
+
+  // Stop repeating keeps the history
+  const stop = await api(`/transactions/${c.id}/repeat`, { method: 'PUT', body: { frequency: null } });
+  assert.equal(stop.status, 200);
+  assert.equal((await api(`/transactions/${c.id}/series`)).json.status, 'cancelled');
+  assert.equal(lateDate.length, 10);
 });
 
 test('combining categories moves transactions, rules and budgets and keeps one name', async () => {

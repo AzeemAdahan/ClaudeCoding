@@ -7,9 +7,10 @@ import { ArrowDownToLine, Check, EyeOff, FileUp, Plus, Search, Tag, Trash2, X, A
 import { api } from '../lib/api';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
 import { fmtDate, fromCents, money, rangeDates, RANGES, relDay, todayISO, toCents } from '../lib/format';
-import type { Category, Tx, TxList } from '../lib/types';
+import type { Category, Frequency, Tx, TxList } from '../lib/types';
 import { AccountSelect, CatBadge, CategoryPicker, CategorySelect, useDebounced } from '../components/shared';
 import { Receipts } from '../components/Receipts';
+import { RepeatBadge, RepeatSelect, ScopeSheet, type Scope, type SeriesInfo } from '../components/Repeat';
 import { Badge, Button, Card, CategoryPill, Checkbox, Drawer, EmptyState, Field, Input, Modal, MoneyInput, PageHeader, Segmented, Select, Skeleton, Switch, Textarea, ConfirmModal, cx, Callout } from '../components/ui';
 import { qs } from '../lib/api';
 import { useDeleteTx } from '../lib/undo';
@@ -213,7 +214,10 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   const [out, setOut] = useState(true);
   const [date, setDate] = useState('');
   const [account, setAccount] = useState<number | ''>('');
+  const [repeat, setRepeat] = useState<Frequency | ''>('');
+  const [asking, setAsking] = useState(false);
   const { data: accts } = useAccounts();
+  const series = useApi<SeriesInfo>(`/transactions/${tx?.id ?? 0}/series`, {}, Boolean(tx?.recurring_id));
   const trips = useApi<{ trips: { id: number; name: string }[] }>('/trips', {}, Boolean(tx));
   const last = useRef<number | null>(null);
 
@@ -222,6 +226,7 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
       last.current = tx.id;
       setMerchant(tx.merchant); setNotes(tx.notes); setTags(tx.tags); setExcluded(Boolean(tx.excluded)); setCat(undefined); setSimilar(true); setRule(false); setTripId(tx.trip_id ?? ''); setTripCat(tx.trip_cat ?? 'Other');
       setAmount(String(Math.abs(tx.amount) / 100)); setOut(tx.amount < 0); setDate(tx.date); setAccount(tx.account_id);
+      setRepeat(tx.repeat_freq && tx.repeat_status === 'active' ? tx.repeat_freq : ''); setAsking(false);
     }
     if (!tx) last.current = null;
   }, [tx]);
@@ -232,14 +237,38 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   const newAmount = (out ? -1 : 1) * cents;
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
   const canSave = !own || (cents > 0 && validDate && account !== '');
-  const save = useAction(() => api.patch(`/transactions/${tx!.id}`, {
-    merchant: merchant.trim() || tx!.merchant, notes, tags, excluded,
-    ...(own && newAmount !== tx!.amount ? { amount: newAmount } : {}),
-    ...(own && date !== tx!.date ? { date } : {}),
-    ...(own && account !== '' && account !== tx!.account_id ? { account_id: account } : {}),
-    ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
-    ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
-  }), { success: 'Saved', onSuccess: (r: any) => { if (r?.also_updated) toast.info(`Also set ${r.also_updated} more “${r.merchant}” in your review inbox`); onClose(); } });
+  const was: Frequency | '' = tx?.repeat_freq && tx.repeat_status === 'active' ? tx.repeat_freq : '';
+  const inSeries = Boolean(series.data?.repeats);
+  const accountRow = accts?.accounts.find((a) => a.id === (account === '' ? tx?.account_id : account));
+  const canRepeat = Boolean(tx) && accountRow?.item_id == null;
+  // What you changed on this payment, in words, for the "which ones?" question.
+  const changes = tx ? [
+    own && newAmount !== tx.amount ? 'Amount' : '', merchant.trim() && merchant.trim() !== tx.merchant ? 'Merchant' : '', cat !== undefined && (cat?.id ?? null) !== tx.category_id ? 'Category' : '',
+    own && account !== '' && account !== tx.account_id ? 'Card' : '', notes !== tx.notes ? 'Notes' : '', tags !== tx.tags ? 'Tags' : '', Boolean(tx.excluded) !== excluded ? 'Hide from reports' : '',
+  ].filter(Boolean) : [];
+  const dateChanged = own && Boolean(tx) && date !== tx!.date;
+  const save = useAction(async (scope: Scope) => {
+    const r = await api.patch<any>(`/transactions/${tx!.id}`, {
+      merchant: merchant.trim() || tx!.merchant, notes, tags, excluded,
+      ...(own && newAmount !== tx!.amount ? { amount: newAmount } : {}),
+      ...(own && date !== tx!.date ? { date } : {}),
+      ...(own && account !== '' && account !== tx!.account_id ? { account_id: account } : {}),
+      ...((tripId === '' ? null : tripId) !== tx!.trip_id || (tripId !== '' && tripCat !== (tx!.trip_cat ?? 'Other')) ? { trip_id: tripId === '' ? null : tripId, trip_cat: tripId === '' ? null : tripCat } : {}),
+      ...(cat !== undefined ? { category_id: cat?.id ?? null, apply_to_similar: similar, create_rule: rule } : {}),
+      ...(scope !== 'this' ? { scope } : {}),
+    });
+    let linked = 0;
+    if (repeat !== was) linked = (await api.put<any>(`/transactions/${tx!.id}/repeat`, { frequency: repeat || null }))?.linked ?? 0;
+    return { ...r, linked, stopped: repeat === '' && was !== '', started: repeat !== '' && was === '', scope };
+  }, { success: 'Saved', onSuccess: (r: any) => {
+    if (r?.also_updated) toast.info(`Also set ${r.also_updated} more “${r.merchant}” in your review inbox`);
+    if (r?.started) toast.info(r.linked ? `Repeats from now on. ${r.linked} earlier ${r.linked === 1 ? 'payment' : 'payments'} joined it.` : 'Repeats from now on. The next one is added for you.');
+    else if (r?.stopped) toast.info('Stopped repeating. Past payments stay.');
+    else if (r?.scope && r.scope !== 'this') toast.info(r.scope === 'all' ? 'Updated every payment in the series' : r.scope === 'future' ? 'Updated this and all future payments' : 'Updated this and earlier payments');
+    onClose();
+  } });
+  // Editing a payment that repeats? Ask which ones should change before saving.
+  const onSave = () => { if (inSeries && (changes.length || dateChanged) && (series.data!.before! + series.data!.after! + series.data!.same_day! > 0 || series.data!.status === 'active')) setAsking(true); else save.mutate('this'); };
   const del = useDeleteTx(() => onClose());
 
   if (!tx) return null;
@@ -247,7 +276,7 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
   return (
     <>
       <Drawer open onClose={onClose} title="Transaction"
-        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => del.mutate([tx.id])}>Delete</Button><Button variant="primary" loading={save.isPending} disabled={!canSave} onClick={() => save.mutate()}>Save changes</Button></>}>
+        footer={<><Button variant="ghost" className="text-neg hover:bg-neg-soft hover:text-neg" icon={<Trash2 size={15} />} onClick={() => del.mutate([tx.id])}>Delete</Button><Button variant="primary" loading={save.isPending} disabled={!canSave} onClick={onSave}>Save changes</Button></>}>
         <div className="text-center pb-5 border-b border-line mb-5">
           <span className="inline-block"><CatBadge icon={shown.icon} color={shown.color} size={56} /></span>
           <p className={cx('text-3xl font-semibold tracking-tight num mt-3', (own ? newAmount : tx.amount) > 0 && 'text-pos')}>{money(own ? newAmount || tx.amount : tx.amount, { sign: true })}</p>
@@ -288,6 +317,13 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
               {tripId !== '' && <Field label="Part of the trip"><Select value={tripCat} onChange={(e) => setTripCat(e.target.value)}>{['Flights', 'Lodging', 'Food', 'Transport', 'Activities', 'Shopping', 'Other'].map((c) => <option key={c}>{c}</option>)}</Select></Field>}
             </div>
           )}
+          {canRepeat && tx.kind !== 'transfer' && (
+            <div className="rounded-xl border border-line p-3.5">
+              <Field label="Repeats" hint={inSeries && series.data?.status === 'active' && repeat ? `The next one is added for you on ${fmtDate(series.data.next_due!)}.` : repeat && !inSeries ? 'The next one is added for you. Earlier payments to the same place join the series.' : was === '' && inSeries ? 'It stopped repeating. Pick how often to start again.' : 'Car insurance, rent, a subscription. Set it once and stop typing it in.'}>
+                <RepeatSelect value={repeat} onChange={setRepeat} />
+              </Field>
+            </div>
+          )}
           <Receipts txId={tx.id} />
           <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="Add a note…" /></Field>
           <Field label="Tags" hint="Separate with commas, e.g. vacation, reimbursable"><Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="tax, work" /></Field>
@@ -299,6 +335,7 @@ export function TxDrawer({ tx, onClose }: { tx: Tx | null; onClose: () => void }
         </div>
       </Drawer>
       <CategoryPicker open={picking} onClose={() => setPicking(false)} allowNone onPick={(c) => { setCat(c); setPicking(false); }} />
+      <ScopeSheet open={asking} onClose={() => setAsking(false)} info={series.data} changed={changes} dateChanged={dateChanged} name={tx.merchant} onPick={(sc) => { setAsking(false); save.mutate(sc); }} />
     </>
   );
 }
@@ -346,7 +383,7 @@ const TxRow = memo(function TxRow({ t, act, selecting, checked, showDate, review
         <span onClick={(e) => e.stopPropagation()} className={cx(selecting ? 'block' : 'hidden sm:block')}><Checkbox checked={checked} onChange={() => act.toggle(t.id)} /></span>
         <CatBadge icon={t.category_icon} color={t.category_color} size={38} />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] sm:text-sm font-medium truncate">{t.merchant}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
+          <p className="text-[15px] sm:text-sm font-medium truncate">{t.merchant}{t.repeat_status === 'active' && <RepeatBadge freq={t.repeat_freq} />}{t.pending ? <Badge className="ml-2">Pending</Badge> : null}{t.needs_review ? <Badge tone="warn" className="ml-2">Review</Badge> : null}{t.excluded ? <Badge className="ml-2">Hidden</Badge> : null}</p>
           <p className="text-[13px] sm:text-xs text-muted truncate"><span className="sm:hidden">{t.category_name ?? 'No category'} · </span>{t.account_name}<span className="hidden sm:inline">{t.account_mask ? ` ··${t.account_mask}` : ''}</span>{showDate ? ` · ${fmtDate(t.date)}` : ''}{(t.receipts ?? 0) > 0 && <Paperclip size={11} className="inline ml-1.5 -mt-0.5" />}{review && t.category_id && t.cat_source && t.cat_source !== 'you' ? ` · ${SOURCE_HINT[t.cat_source]}` : ''}{t.tags ? ' · ' : ''}{t.tags && t.tags.split(',').map((x) => <span key={x} className="text-brand">#{x} </span>)}</p>
         </div>
         <div className="hidden sm:block w-44"><CategoryPill name={t.category_name} color={t.category_color} icon={t.category_icon} /></div>

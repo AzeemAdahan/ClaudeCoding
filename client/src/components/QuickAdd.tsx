@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, CalendarDays, ChevronDown, Delete, Landmark, LayoutGrid, NotebookPen, Plane, ScanText, Store } from 'lucide-react';
+import { ArrowDown, CalendarDays, ChevronDown, Delete, Landmark, LayoutGrid, NotebookPen, Plane, Repeat as RepeatIcon, ScanText, Store } from 'lucide-react';
 import { api } from '../lib/api';
 import { buzz, closeQuickAdd, openScan, useShowIncome, useUi } from '../lib/store';
 import { addDaysISO, currencySymbol, fmtDate, money, todayISO, toCents } from '../lib/format';
 import { useAccounts, useAction, useApi, useCategories } from '../lib/hooks';
-import type { TxList, Trip } from '../lib/types';
+import type { Frequency, TxList, Trip } from '../lib/types';
+import { RepeatSelect } from './Repeat';
 import { Icon } from '../lib/icons';
 import { CategoryPicker, CategoryTile, useDebounced } from './shared';
 import { Button, cx, Modal, Segmented } from './ui';
@@ -56,6 +57,7 @@ export function QuickAdd() {
   const [picker, setPicker] = useState(false);
   const [tripId, setTripId] = useState<number | ''>('');
   const [shake, setShake] = useState(0);
+  const [repeat, setRepeat] = useState<Frequency | ''>('');
   const trips = useApi<{ trips: Trip[] }>('/trips', {}, open);
   const tripList = (trips.data?.trips ?? []).filter((t) => t.status !== 'past' || (t.end_date >= addDaysISO(todayISO(), -14)));
   // Default to the trip you are on right now
@@ -63,7 +65,7 @@ export function QuickAdd() {
 
   useEffect(() => {
     if (!open) return;
-    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(quickAdd?.date ?? todayISO()); setNotes(''); setTo(quickAdd?.to ?? '');
+    setKind(quickAdd?.kind === 'income' && !showIncome ? 'expense' : quickAdd?.kind ?? 'expense'); setAmount(''); setPad(true); setName(''); setCat(null); setTouchedCat(false); setDate(quickAdd?.date ?? todayISO()); setNotes(''); setRepeat(''); setTo(quickAdd?.to ?? '');
     const last = Number(localStorage.getItem('ledger-last-account'));
     const list = (accts?.accounts ?? []).filter((a) => a.id !== quickAdd?.to);
     // Moving money into a savings account? Take it from the account you use most, not from itself.
@@ -113,12 +115,12 @@ export function QuickAdd() {
 
   const save = useAction(async (again: boolean) => {
     if (kind === 'transfer') await api.post('/transactions/transfer', { from_account_id: account, to_account_id: to, amount: cents, date, note: notes || undefined });
-    else await api.post('/transactions', { account_id: account, date, amount: kind === 'income' ? cents : -cents, name: name.trim() || (cats?.find((c) => c.id === cat)?.name ?? (kind === 'income' ? 'Income' : 'Expense')), category_id: cat, notes: notes || undefined, trip_id: tripId === '' ? undefined : tripId });
+    else await api.post('/transactions', { account_id: account, date, amount: kind === 'income' ? cents : -cents, name: name.trim() || (cats?.find((c) => c.id === cat)?.name ?? (kind === 'income' ? 'Income' : 'Expense')), category_id: cat, notes: notes || undefined, trip_id: tripId === '' ? undefined : tripId, repeat: repeat || undefined });
     localStorage.setItem('ledger-last-account', String(account));
     return again;
   }, {
     success: 'Saved',
-    onSuccess: (again) => { if (again) { setAmount(''); setName(''); setNotes(''); setCat(null); setTouchedCat(false); setPad(true); } else closeQuickAdd(); },
+    onSuccess: (again) => { if (again) { setAmount(''); setName(''); setNotes(''); setCat(null); setTouchedCat(false); setPad(true); setRepeat(''); } else closeQuickAdd(); },
   });
 
   const submit = (again = false) => {
@@ -234,6 +236,14 @@ export function QuickAdd() {
               <select value={tripId} onChange={(e) => setTripId(e.target.value ? Number(e.target.value) : '')} className="w-full h-12 bg-transparent outline-none appearance-none">
                 <option value="">Not on a trip</option>{tripList.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
+            </Row>
+          )}
+          {kind !== 'transfer' && accounts.find((a) => a.id === account)?.item_id == null && (
+            <Row icon={<RepeatIcon size={17} />} label="Repeat">
+              <div className="relative">
+                <RepeatSelect value={repeat} onChange={setRepeat} onFocus={() => setPad(false)} aria-label="Repeat" className="!h-12 !border-0 !bg-transparent !px-0 !shadow-none appearance-none pr-6" />
+                <ChevronDown size={16} className="absolute right-0 top-1/2 -translate-y-1/2 text-subtle pointer-events-none" />
+              </div>
             </Row>
           )}
           <Row icon={<NotebookPen size={17} />} label="Note">

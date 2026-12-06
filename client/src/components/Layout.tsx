@@ -140,6 +140,18 @@ export function Shell() {
   const loc = useLocation();
   const isRoot = TAB_ROOTS.includes(loc.pathname);
   useEffect(() => { window.scrollTo({ top: 0 }); }, [loc.pathname]);
+  // Opening the app on a new day adds the repeating payments that came due while it was closed.
+  const qcDue = useQueryClient();
+  useEffect(() => {
+    let day = new Date().toDateString();
+    const h = () => {
+      if (document.visibilityState !== 'visible' || day === new Date().toDateString()) return;
+      day = new Date().toDateString();
+      api.post<{ posted: number }>('/recurring/post-due').then((r) => { if (r.posted) qcDue.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'session' }); }).catch(() => {});
+    };
+    document.addEventListener('visibilitychange', h);
+    return () => document.removeEventListener('visibilitychange', h);
+  }, [qcDue]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const typing = /^(input|textarea|select)$/i.test((e.target as HTMLElement)?.tagName) || (e.target as HTMLElement)?.isContentEditable;

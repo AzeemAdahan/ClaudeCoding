@@ -23,6 +23,7 @@ export interface Tx {
   pending: number; is_manual: number; excluded: number; category_locked: number; category_name: string | null; category_color: string | null; category_icon: string | null;
   kind: Kind; account_name: string; account_mask: string | null; needs_review: number; trip_id: number | null; trip_cat: string | null;
   cat_source?: 'rule' | 'learned' | 'auto' | 'you' | null; receipts?: number; split?: number;
+  recurring_id?: number | null; repeat_freq?: Frequency | null; repeat_status?: string | null;
 }
 export interface TxList { items: Tx[]; total: number; income: number; spending: number }
 export interface Rule { id: number; field: 'merchant' | 'name'; op: 'contains' | 'equals' | 'starts'; pattern: string; category_id: number | null; rename_to: string | null; category_name?: string; category_color?: string }
@@ -36,7 +37,7 @@ export interface BudgetsResponse {
 export type Frequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
 export interface Recurring {
   id: number; name: string; kind: 'bill' | 'subscription' | 'income'; amount: number; prev_amount: number | null; frequency: Frequency; next_due: string; last_paid: string | null;
-  category_id: number | null; account_id: number | null; status: 'active' | 'paused' | 'cancelled' | 'dismissed'; auto_detected: number; url: string | null; notes: string;
+  category_id: number | null; account_id: number | null; status: 'active' | 'paused' | 'cancelled' | 'dismissed'; auto_detected: number; url: string | null; notes: string; auto_post?: number;
   category_name?: string | null; category_color?: string | null; account_name?: string | null; monthly: number; yearly: number; price_change: number | null;
 }
 export interface Upcoming { recurring_id: number; name: string; kind: Recurring['kind']; amount: number; frequency: Frequency; date: string; overdue: boolean; category_name: string | null; category_color: string | null }

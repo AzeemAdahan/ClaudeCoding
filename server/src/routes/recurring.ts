@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { all, get, run, tx } from '../db.js';
 import { uid } from '../auth.js';
 import { HttpError, id, parse, today } from '../util.js';
-import { advance, detectRecurring, monthlyEquivalent, nextOnOrAfter, recurringTotals, refreshRecurring, upcoming, type Frequency } from '../recurring.js';
+import { advance, detectRecurring, linkSeries, postDueRecurring, monthlyEquivalent, nextOnOrAfter, recurringTotals, refreshRecurring, upcoming, type Frequency } from '../recurring.js';
 import { cleanMerchant, merchantKey } from '../categories.js';
 import type { Ctx } from '../sync.js';
 
@@ -37,6 +37,7 @@ export function recurringRouter({ db }: Ctx) {
     name: z.string().trim().min(1).max(80), kind: z.enum(['bill', 'subscription', 'income']), amount: z.number().int().refine((n) => n !== 0),
     frequency: freq, next_due: date, category_id: z.number().int().nullable().optional(), account_id: z.number().int().nullable().optional(),
     url: z.string().max(200).nullable().optional(), notes: z.string().max(300).optional(), status: z.enum(['active', 'paused', 'cancelled']).optional(),
+    auto_post: z.boolean().optional(),
   });
 
   r.post('/', (req, res) => {
@@ -57,10 +58,16 @@ export function recurringRouter({ db }: Ctx) {
     const kind = b.kind ?? x.kind;
     let amount = b.amount ?? x.amount;
     amount = kind === 'income' ? Math.abs(amount) : -Math.abs(amount);
-    run(db, `update recurring set name=?, kind=?, amount=?, prev_amount=?, frequency=?, next_due=?, category_id=?, account_id=?, url=?, notes=?, status=? where id=?`,
+    run(db, `update recurring set name=?, kind=?, amount=?, prev_amount=?, frequency=?, next_due=?, category_id=?, account_id=?, url=?, notes=?, status=?, auto_post=? where id=?`,
       b.name ?? x.name, kind, amount, b.amount !== undefined && amount !== x.amount ? x.amount : x.prev_amount, b.frequency ?? x.frequency, b.next_due ?? x.next_due,
       b.category_id === undefined ? x.category_id : b.category_id, b.account_id === undefined ? x.account_id : b.account_id,
-      b.url === undefined ? x.url : b.url, b.notes ?? x.notes, b.status ?? x.status, rid);
+      b.url === undefined ? x.url : b.url, b.notes ?? x.notes, b.status ?? x.status, b.auto_post === undefined ? x.auto_post : b.auto_post ? 1 : 0, rid);
+    if (b.auto_post && !x.auto_post) {
+      // Switching on "add it for me": pick a card if none is set, and tie earlier payments to the series so edits can reach them.
+      const row = get<any>(db, 'select * from recurring where id=?', rid);
+      if (!row.account_id) { const a = get<any>(db, `select id from accounts where user_id=? and is_hidden=0 and item_id is null and type in ('checking','credit','cash','savings') order by case type when 'checking' then 0 else 1 end, sort, id limit 1`, userId); if (a) run(db, 'update recurring set account_id=? where id=?', a.id, rid); }
+      linkSeries(db, userId, rid);
+    }
     res.json(decorate(get(db, 'select * from recurring where id=?', rid)));
   });
 
@@ -113,6 +120,9 @@ export function recurringRouter({ db }: Ctx) {
     else run(db, 'delete from recurring where id=?', rid);
     res.json({ ok: true });
   });
+
+  /** Add the repeating transactions that have come due. Also runs by itself once a day. */
+  r.post('/post-due', (req, res) => res.json({ posted: postDueRecurring(db, uid(req)) }));
 
   r.post('/detect', (req, res) => res.json({ added: detectRecurring(db, uid(req)) }));
 
